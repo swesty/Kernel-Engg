@@ -10,6 +10,10 @@ lecture3/data/
 # Upstream starter files (README, a1.py, PDF, ...) remain tracked.
 assignment1/
 
+# Assignment 2 work stays private until submission. Tracked starter files
+# (kernels/*.cu, tune.py, best.json, plot.py) are NOT covered: untrack before committing edits.
+assignment2/
+
 # Local scratch and build output at the repo root
 /output/
 /tmp/

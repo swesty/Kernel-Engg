@@ -1,6 +1,6 @@
 {
   "assignment1/qwen3_block_visualizer.html": "c99ccafd56039ee80b2692571ddbdd49fcbb09b9704b0989773d8ed3660eee2f",
-  "visualizations/kernels/GEMM kernels visualizer.html": "18353a819999586f68ddfefa7481ccce9da6da10e10d938d3edde8bc50ed9247",
+  "visualizations/kernels/GEMM kernels visualizer.html": "263ade5f27f39fb1e58232945c6338133b271b63ad2534c083d3f81e6ad01b5f",
   "visualizations/smem-bank-contention/visualizer.html": "15f88a145c4dff38deb62a26b01339ccff801b5a22fb5d55ce54424e285c6849",
   "visualizations/flash-attention/visualizer.html": "753b7976ed37573e65812f492f5f278408f56f2a86e7ef3b871f75ca113b8d33",
   "visualizations/flash-attention/fa1-vs-fa2.html": "060e46feb801ab941b5a587defe270f97e4bdeb910fc4a3e18a5336ce147acf6",
