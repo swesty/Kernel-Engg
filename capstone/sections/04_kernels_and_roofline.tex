@@ -24,6 +24,8 @@ Three fundamental roofline conclusions govern Sparkforge's kernel design:
 \caption{Verified Sparkforge kernel catalog on GB10 (\texttt{spark-5}): arithmetic intensity, measured latency, achieved TFLOPS / GB/s, and percentage of the 262.6~GB/s + measured-peak roofline.}
 \label{tab:kernels}
 \scriptsize
+\setlength{\tabcolsep}{3.2pt}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{l l l r r r r r r l}
 \toprule
 \textbf{Kernel} & \textbf{Phase} & \textbf{Fmt} & \textbf{MB/call} & \textbf{AI} & \textbf{Time} & \textbf{TF} & \textbf{GB/s} & \textbf{\%Roof} & \textbf{Regime} \\
@@ -63,7 +65,8 @@ Three fundamental roofline conclusions govern Sparkforge's kernel design:
 \texttt{attn\_prefill} (FA-2 8K ref) & Prefill ref & BF16 & 167.8 & \textbf{3276.8} & 6.87~ms & \textbf{80.0} & 24.4 & \textbf{64.3\%} & \textbf{Compute} \\
 \bottomrule
 \multicolumn{10}{l}{\scriptsize $^*$\texttt{gdn\_recurrence} exceeds 262.6~GB/s in-graph because GB10's 24~MiB L2 absorbs its 3.15~MB state writes while subsequent GEMVs run.}
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 \subsection{Key GB10-Specific Optimizations Across Kernel Families}

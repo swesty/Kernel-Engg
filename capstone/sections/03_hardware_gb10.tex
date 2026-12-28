@@ -7,8 +7,9 @@ A central systems insight of Sparkforge is that desktop Blackwell (\texttt{sm\_1
 \centering
 \caption{NVIDIA DGX Spark (GB10 / \texttt{sm\_121a}) vs.\ datacenter Blackwell (B200) hardware envelope.}
 \label{tab:gb10-specs}
-\small
-\begin{tabularx}{\textwidth}{l l l X}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{p{2.3cm} p{3.1cm} p{2.7cm} X}
 \toprule
 \textbf{Hardware Property} & \textbf{GB10 (\texttt{sm\_121a})} & \textbf{B200 (\texttt{sm\_100})} & \textbf{Sparkforge Kernel Impact} \\
 \midrule
@@ -23,24 +24,26 @@ Memory Subsystem & 128~GB unified LPDDR5X (114~GiB cap), 24~MiB L2 & 192~GB HBM3
 
 \subsection{Measured Multi-Precision Compute Peaks and Roofline Ridge Points}
 
-Following Williams et~al.~\cite{williams2009roofline}, a kernel's achievable throughput is bounded by $\min(\mathrm{Peak~TFLOPS}, \mathrm{AI} \times \mathrm{Bandwidth})$, transitioning at the \textbf{ridge point} $\mathrm{AI}^* = \mathrm{Peak~TFLOPS} \times 1000 / \mathrm{BW}_{\text{GB/s}}$. \Cref{tab:ridge} lists all five GB10 precision ceilings—including the newly measured \textbf{28.0~TFLOPS} FP32 CUDA-core FMA peak and \textbf{57.2~TFLOPS} TF32 \texttt{mma.sync} peak recorded on \texttt{spark-5} on December 27, 2026 (\texttt{sparkforge-probes/SHA-778-gdn-prefill/tf32\_peak.out}).
+Following Williams et~al.~\cite{williams2009roofline}, a kernel's achievable throughput is bounded by $\min(\mathrm{Peak~TFLOPS}, \mathrm{AI} \times \mathrm{Bandwidth})$, transitioning at the \textbf{ridge point} $\mathrm{AI}^* = \mathrm{Peak~TFLOPS} \times 1000 / \mathrm{BW}_{\text{GB/s}}$. \Cref{tab:ridge} lists all five GB10 precision ceilings---including the newly measured \textbf{28.0~TFLOPS} FP32 CUDA-core FMA peak and \textbf{57.2~TFLOPS} TF32 \texttt{mma.sync} peak recorded on \texttt{spark-5} on December 27, 2026 (\texttt{sparkforge-probes/SHA-778-gdn-prefill/tf32\_peak.out}).
 
 \begin{table}[h]
 \centering
 \caption{Measured GB10 (\texttt{sm\_121a}) register-only compute peaks and derived roofline ridge points.}
 \label{tab:ridge}
-\small
-\begin{tabular}{l r l r r r}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{l r X r r r}
 \toprule
-\textbf{Precision / Instruction} & \textbf{Peak (TF)} & \textbf{Provenance (spark-5)} & \textbf{Ridge @ 262.6} & \textbf{Ridge @ 273} & \textbf{Ridge @ 235} \\
+\textbf{Precision / Instruction} & \textbf{Peak} & \textbf{Provenance (\texttt{spark-5})} & \textbf{@262.6} & \textbf{@273} & \textbf{@235} \\
 \midrule
-FP32 FMA (CUDA cores) & 28.0 & Measured (\texttt{SHA-778/tf32\_peak.out}, 16--32w/SM) & 106.6~F/B & 102.6~F/B & 119.1~F/B \\
-TF32 \texttt{mma.sync m16n8k8} & 57.2 & Measured (\texttt{SHA-778/tf32\_peak.out}, 4w/SM) & 217.8~F/B & 209.5~F/B & 243.4~F/B \\
-BF16 \texttt{mma.sync m16n8k16} & 124.5 & Measured (\texttt{mma\_peak.cu}; 123.6 in \texttt{tf32\_peak}) & 474.1~F/B & 456.0~F/B & 529.8~F/B \\
-MXFP8 \texttt{mma.sync m16n8k32} & 249.0 & Measured (\texttt{mma\_peak.cu} + \texttt{SHA-776}) & 948.2~F/B & 912.1~F/B & 1,059.6~F/B \\
-NVFP4 \texttt{kind::mxf4nvf4 m16n8k64} & 498.0 & Measured (\texttt{mma\_peak.cu}) & \textbf{1,896.4~F/B} & 1,824.2~F/B & 2,119.1~F/B \\
+FP32 FMA (CUDA cores) & 28.0~TF & Measured (\texttt{SHA-778/tf32\_peak.out}, 16--32w/SM) & 106.6 & 102.6 & 119.1 \\
+TF32 \texttt{mma.sync m16n8k8} & 57.2~TF & Measured (\texttt{SHA-778/tf32\_peak.out}, 4w/SM) & 217.8 & 209.5 & 243.4 \\
+BF16 \texttt{mma.sync m16n8k16} & 124.5~TF & Measured (\texttt{mma\_peak.cu}; 123.6 in \texttt{tf32\_peak}) & 474.1 & 456.0 & 529.8 \\
+MXFP8 \texttt{mma.sync m16n8k32} & 249.0~TF & Measured (\texttt{mma\_peak.cu} + \texttt{SHA-776}) & 948.2 & 912.1 & 1,059.6 \\
+NVFP4 \texttt{mxf4nvf4 m16n8k64} & 498.0~TF & Measured (\texttt{mma\_peak.cu}) & \textbf{1,896.4} & 1,824.2 & 2,119.1 \\
 \bottomrule
-\end{tabular}
+\multicolumn{6}{l}{\scriptsize Ridge columns show $\mathrm{AI}^* = \mathrm{Peak} \times 1000 / \mathrm{BW}$ in FLOPs/Byte at 262.6 (peak), 273 (spec), and 235~GB/s (planner).}
+\end{tabularx}
 \end{table}
 
 GB10's \textbf{1,896~FLOPs/Byte NVFP4 ridge point} is extraordinary: an H100 SXM5 FP8 ridge is $\approx 590$~FLOPs/Byte. On GB10, even large matrix multiplications can remain memory-bandwidth-bound unless $M$ and $K$ are both large.

@@ -608,7 +608,7 @@
       "ridge": 948.2,
       "bound": "Compute-bound",
       "measured_note": "174.9 TFLOPS (70.2% of 249 peak)",
-      "opt_summary": "128x128x64 TMA MXFP8 GEMM; ready to replace BF16 shared copy"
+      "opt_summary": "128x128x64 TMA MXFP8 GEMM; runs the MoE layer's shared expert (SHA-1349)"
     },
     {
       "id": "pre_shared_down",

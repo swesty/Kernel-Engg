@@ -217,7 +217,7 @@ add_kernel("pre_gdn_prefill", "gdn_prefill (TF32, 16-token blocks)", "Prefill (1
 add_kernel("pre_shared_gu", "gemm_shared_gate_up (MXFP8)", "Prefill (16K)", "MoE Prefill", "MXFP8",
            "16,384 x 1,280 x 2,560", 48, gemm_bytes(M_PRE, 1280, 2560, B_MXFP8, B_MXFP8, B_BF16),
            2 * M_PRE * 1280 * 2560, 614.0, "174.9 TFLOPS (70.2% of 249 peak)",
-           GB10["peak_mxfp8_tflops"], "128x128x64 TMA MXFP8 GEMM; ready to replace BF16 shared copy")
+           GB10["peak_mxfp8_tflops"], "128x128x64 TMA MXFP8 GEMM; runs the MoE layer's shared expert (SHA-1349)")
 add_kernel("pre_shared_down", "gemm_shared_down (MXFP8)", "Prefill (16K)", "MoE Prefill", "MXFP8",
            "16,384 x 2,560 x 640", 48, gemm_bytes(M_PRE, 2560, 640, B_MXFP8, B_MXFP8, B_BF16),
            2 * M_PRE * 2560 * 640, 479.0, "112 TFLOPS (DRAM-capped by 83.9 MB BF16 output write)",

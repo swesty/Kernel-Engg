@@ -16,26 +16,27 @@ All end-to-end benchmarks were measured on \texttt{spark-5} (GB10, driver 580.17
 \centering
 \caption{End-to-end batch-1 decode throughput on GB10 (\texttt{spark-5}, 4K and 32K context).}
 \label{tab:decode-eval}
-\small
-\begin{tabular}{l r r r l}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{p{4.6cm} r r r X}
 \toprule
-\textbf{Engine / Sparkforge Milestone} & \textbf{4K (tok/s)} & \textbf{32K (tok/s)} & \textbf{Step (4K)} & \textbf{Notes} \\
+\textbf{Engine / Sparkforge Milestone} & \textbf{4K} & \textbf{32K} & \textbf{Step (4K)} & \textbf{Notes (tok/s in 4K/32K)} \\
 \midrule
-sparkforge initial runtime (\texttt{SHA-774}) & 17.42 & 17.24 & 57.2~ms & Old QSA attn 23.5~ms/step \\
+sparkforge initial (\texttt{SHA-774}) & 17.42 & 17.24 & 57.2~ms & Old QSA attn 23.5~ms/step \\
 \textbf{vLLM + b12x (MTP off)} & \textbf{28.33} & \textbf{28.15} & 35.3~ms & Production baseline, no speculation \\
 sparkforge + QSA rewrite (PR~\#82) & 28.81 & 28.65 & 34.2~ms & +1.7\% vs.\ vLLM MTP-off; QSA $23.5\to 0.50$~ms \\
 sparkforge + PDL Phase 2 (\texttt{SHA-948}) & 29.88 & --- & 33.5~ms & $-0.56$~ms wall ($-0.92$~ms traced) \\
 sparkforge + BF12 \texttt{lm\_head} & 31.20 & --- & 32.1~ms & $-1.43$~ms mean ($p=1/64$, 6/6 pairs) \\
-\textbf{sparkforge BF12 \texttt{auto} (\texttt{HEAD 63743d0})} & \textbf{31.5--31.8} & --- & \textbf{31.4--31.8~ms} & \textbf{+11.7\% vs.\ vLLM MTP-off} ($-1.86$~ms vs.\ BF16) \\
-\emph{Streaming Floor (6.86~GB @ 262.6~GB/s)} & \emph{38.27} & --- & \emph{26.1~ms} & \emph{5.5~ms remaining gap (wave tails, latency)} \\
+\textbf{sparkforge BF12 \texttt{auto} (\texttt{63743d0})} & \textbf{31.5--31.8} & --- & \textbf{31.4--31.8~ms} & \textbf{+11.7\% vs.\ vLLM MTP-off} ($-1.86$~ms vs.\ BF16) \\
+\emph{Streaming Floor (6.86~GB @ 262.6)} & \emph{38.27} & --- & \emph{26.1~ms} & \emph{5.5~ms remaining gap (wave tails, latency)} \\
 \textbf{vLLM + b12x (MTP $k=4$, prod)} & \textbf{43.00} & \textbf{42.90} & \emph{23.3~ms eff.} & Next decode target (\texttt{SHA-775}) \\
 \bottomrule
-\end{tabular}
+\end{tabularx}
 \end{table}
 
 \subsection{Decode Byte Budget and Lossless BF12 Savings}
 
-\Cref{fig:byte-budget} shows how lossless BF12 reduces context-free decode DRAM traffic from \textbf{7,337.3~MB/token} to \textbf{6,860.7~MB/token} ($-476.6$~MB, $-6.5\%$) by shrinking \texttt{lm\_head} ($1{,}271.4 \to 955.5$~MB) and the 97 Hyper-Connection down/inject matrices ($643.6 \to 482.9$~MB). Packing the remaining 97 \texttt{hc\_up} matrices (635.7~MB) into BF12 is a straightforward next step worth another $\approx 159$~MB ($\approx 0.5$--$0.6$~ms/step).
+\Cref{fig:byte-budget} shows how lossless BF12 reduces context-free decode DRAM traffic from \textbf{7,337.3~MB/token} to \textbf{6,860.7~MB/token} ($-476.6$~MB, $-6.5\%$) by shrinking \texttt{lm\_head} ($1{,}271.4 \to 955.5$~MB) and the 97 Hyper-Connection down/inject matrices ($643.6 \to 482.9$~MB). The remaining 97 \texttt{hc\_up} matrices (635.7~MB) stay in BF16. Packing them would save about 150~MB more, at most $\approx 0.57$~ms/step by arithmetic, but a prototype on \texttt{spark-5} was slower (\texttt{SHA-1426}): the mixer (down, then up) took 50.7--51.5~$\mu$s with the better of two 12-bit forms against 46.2--48.1~$\mu$s with BF16, and neither form was faster in any of 45 paired rounds. The cause is not known.
 
 \begin{figure}[t]
 \centering
@@ -49,10 +50,10 @@ sparkforge + BF12 \texttt{lm\_head} & 31.20 & --- & 32.1~ms & $-1.43$~ms mean ($
 End-to-end Flash Next prefill currently falls back to token-by-token decode (140~s at 4K vs.\ vLLM's 1.22~s), but the compute-heavy 16K prefill kernels are already merged and verified on \texttt{main}:
 \begin{itemize}
   \item \textbf{Routed NVFP4 MoE (\texttt{SHA-759}, \texttt{SHA-1323}):} \textbf{855~ms} across 48 layers at 16K tokens (17.29~ms/layer) vs.\ vLLM+b12x's \textbf{1,766~ms} on 14.5K tokens (\textbf{2.39$\times$ faster per token}).
-  \item \textbf{Complete MoE Prefill Layer (\texttt{SHA-777}):} 1,099~ms total over 48 layers at 16K (shared expert still on BF16 copy at 185~ms; migrating to \texttt{SHA-776} MXFP8 TMA cuts shared gate/up from 1,538 to 614~$\mu$s/layer).
+  \item \textbf{Complete MoE Prefill Layer (\texttt{SHA-777}, \texttt{SHA-1349}, PR~\#214):} \textbf{1,077~ms} total over 48 layers at 16K (routed experts 866, shared expert 157, router and top-k 48, route table 6; median of 3 runs). The shared expert now runs on the checkpoint's MXFP8 weights instead of a BF16 copy: 184 to 157~ms in the same session (whole layer 1,108 to 1,077~ms), and 472~MB of weights are no longer duplicated.
   \item \textbf{Dense MXFP8 TMA GEMMs (\texttt{SHA-776}, \texttt{SHA-1352}):} 163--179~TFLOPS across large shapes at 16K (65--72\% of 249 peak; beats FlashInfer b12x by 8\% on \texttt{gdn\_in\_proj} at 4K).
   \item \textbf{Hyper-Connections (\texttt{SHA-1360}) \& Embedding/PLE (\texttt{SHA-1364}):} 0.80--0.85~s for 96 HC mixers (vs.\ vLLM 0.73--1.0~s) and 21.8~ms for embedding + single-pass fused PLE.
   \item \textbf{Gated DeltaNet (\texttt{SHA-778}, PR~\#204):} \texttt{gdn\_prefill} fuses convolution, norms, gates, recurrence and gated norm, and solves 16 tokens at a time with TF32 products. Measured at \textbf{3.49--3.58~ms} a layer at 16K (80--82\% of the 2.85~ms DRAM floor), so 126--129~ms over 36 layers (one layer times 36) vs.\ 308~ms for vLLM's GDN core (whether both cover the same steps was not checked).
   \item \textbf{QSA Sparse Attention (\texttt{SHA-757}, PR~\#200):} 15.60~ms a layer at 16K (prep 0.50, select 2.15, attention 13.07), so 0.187~s over 12 layers (one layer times 12), projections not included.
-  \item \textbf{Prefill Chunk Runner Scaffolding (\texttt{SHA-1361}, \texttt{SHA-1366}, \texttt{SHA-1379}):} Program, arena layout, and write-bounds verification merged; every stage now has a chunk kernel, and the runner that calls them is the remaining step to target \textbf{$< 1.5$~s cold 16K TTFT} (compute floor $\approx 0.74$~s vs.\ vLLM's \textbf{4.70~s}).
+  \item \textbf{Prefill Chunk Runner (\texttt{SHA-1361}, \texttt{SHA-1366}, \texttt{SHA-1379}, PR~\#215):} \texttt{generate} now runs a prompt in chunks of up to 16{,}384 tokens, one CUDA graph per chunk, checked on small random models only. Running and timing the real checkpoint is the remaining step to target \textbf{$< 1.5$~s cold 16K TTFT} (compute floor $\approx 0.74$~s vs.\ vLLM's \textbf{4.70~s}).
 \end{itemize}

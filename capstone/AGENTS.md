@@ -16,10 +16,9 @@ Whenever a `sparkforge` PR merges a kernel improvement, closes an open item in `
    - Edit `scripts/generate_figures.py` with the new verified measurements.
    - Run `make figures` (uses `../.venv/bin/python` + matplotlib) to regenerate `data/roofline_data.json` and all PDF/SVG figures in `figures/`.
    - Visually inspect regenerated PDFs before committing to ensure zero overlapping labels or clipped bars.
-2. **Update LaTeX sections:**
-   - Update `main.tex` (`\date{...}` and `sparkforge` HEAD commit).
-   - Update affected tables and text in `sections/03_hardware_gb10.tex`, `sections/04_kernels_and_roofline.tex`, `sections/05_evaluation_and_roadmap.tex`, and mark completed items in `sections/06_open_items_and_tracker.tex`.
-   - Run `make pdf` if `tectonic` / `latexmk` / `pdflatex` is installed.
+2. **Update LaTeX sections & Markdown copy:**
+   - Update `main.tex` (`\date{...}` and `sparkforge` HEAD commit), affected tables and text in `sections/03_hardware_gb10.tex` through `sections/06_open_items_and_tracker.tex`, and keep `capstone_draft.md` in sync with them.
+   - Run `make pdf` to refresh `main.pdf`.
 3. **Sync the interactive visual model (`pages.swesty.net`):**
    - Update `web/qwen3.8-flash-next.html` to match `data/roofline_data.json` and the latest benchmark progression.
    - Copy to `../web/kernels/qwen3.8-flash-next/index.html` (or run `make sync-web`) and deploy to `macstudio:~/Sites/pages/kernels/qwen3.8-flash-next/index.html`.

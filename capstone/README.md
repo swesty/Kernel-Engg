@@ -11,6 +11,8 @@ This directory holds the modular LaTeX draft capstone report for **Optimizing Qw
 ```text
 capstone/
 ├── main.tex                              # Top-level LaTeX document (Overleaf / TeXLive / Tectonic)
+├── main.pdf                              # Compiled PDF report
+├── capstone_draft.md                     # Up-to-date Markdown mirror of the report
 ├── references.bib                        # BibTeX references
 ├── Makefile                              # make figures | make pdf | make sync-web | make clean
 ├── AGENTS.md                             # Rules for keeping report, figures & site synced with sparkforge

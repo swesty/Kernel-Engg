@@ -14,50 +14,52 @@ A reader familiar with GPT-2~\cite{radford2019gpt2} already understands the skel
 
 \begin{figure}[t]
 \centering
+\resizebox{\textwidth}{!}{%
 \begin{tikzpicture}[
   font=\footnotesize,
-  box/.style={draw=panelborder, rounded corners=3pt, align=center, inner sep=4pt, fill=panelbg},
-  gdn/.style={draw=accentblue, rounded corners=3pt, align=center, inner sep=4pt, fill=accentblue!10},
-  qsa/.style={draw=accentpurple, rounded corners=3pt, align=center, inner sep=4pt, fill=accentpurple!10},
-  moe/.style={draw=accentpink, rounded corners=3pt, align=center, inner sep=4pt, fill=accentpink!10},
-  ple/.style={draw=accentgreen, rounded corners=3pt, align=center, inner sep=4pt, fill=accentgreen!10},
-  hc/.style={draw=accentblue!70!black, rounded corners=3pt, align=center, inner sep=3.5pt, fill=cyan!8},
-  head/.style={draw=accentamber, rounded corners=3pt, align=center, inner sep=4pt, fill=accentamber!10},
+  box/.style={draw=panelborder, rounded corners=3pt, align=center, inner sep=5pt, fill=panelbg},
+  gdn/.style={draw=accentblue, rounded corners=3pt, align=center, inner sep=5pt, fill=accentblue!10},
+  qsa/.style={draw=accentpurple, rounded corners=3pt, align=center, inner sep=5pt, fill=accentpurple!10},
+  moe/.style={draw=accentpink, rounded corners=3pt, align=center, inner sep=5pt, fill=accentpink!10},
+  ple/.style={draw=accentgreen, rounded corners=3pt, align=center, inner sep=5pt, fill=accentgreen!10},
+  hc/.style={draw=accentblue!70!black, rounded corners=3pt, align=center, inner sep=4.5pt, fill=cyan!8},
+  head/.style={draw=accentamber, rounded corners=3pt, align=center, inner sep=5pt, fill=accentamber!10},
   arr/.style={-{Stealth[length=5pt]}, thick, color=gray!70!black}
 ]
   % GPT-2 column
-  \node[font=\small\bfseries, text=gray!60!black] (t1) at (0, 5.4) {GPT-2 (Uniform Layer)};
-  \node[box, minimum width=3.6cm] (g_in) at (0, 4.5) {1 Residual Wire ($d=768$)};
-  \node[box, minimum width=3.6cm] (g_attn) at (0, 3.3) {LayerNorm + Dense MHA\\[-1pt]\scriptsize (1:1 Q:KV, $O(L)$ KV cache)};
-  \node[box, minimum width=3.6cm] (g_mlp) at (0, 1.9) {LayerNorm + Dense GELU\\[-1pt]\scriptsize (100\% weights read/tok)};
-  \node[box, minimum width=3.6cm] (g_out) at (0, 0.6) {Tied \texttt{lm\_head} (50K vocab)};
+  \node[font=\small\bfseries, text=gray!60!black] (t1) at (0, 6.2) {GPT-2 (Uniform Layer)};
+  \node[box, minimum width=4.2cm] (g_in) at (0, 5.1) {1 Residual Wire ($d=768$)};
+  \node[box, minimum width=4.2cm] (g_attn) at (0, 3.7) {LayerNorm + Dense MHA\\[-1pt]\scriptsize (1:1 Q:KV, $O(L)$ KV cache)};
+  \node[box, minimum width=4.2cm] (g_mlp) at (0, 2.2) {LayerNorm + Dense GELU\\[-1pt]\scriptsize (100\% weights read/tok)};
+  \node[box, minimum width=4.2cm] (g_out) at (0, 0.8) {Tied \texttt{lm\_head} (50K vocab)};
   \draw[arr] (g_in) -- (g_attn);
   \draw[arr] (g_attn) -- (g_mlp);
   \draw[arr] (g_mlp) -- (g_out);
 
   % Arrow between
-  \node[font=\Large\bfseries, text=accentblue] at (2.45, 2.7) {$\Longrightarrow$};
+  \node[font=\Large\bfseries, text=accentblue] at (2.8, 3.1) {$\Longrightarrow$};
 
   % Qwen3.8 column
-  \node[font=\small\bfseries, text=accentblue!80!black] (t2) at (6.7, 5.4) {Qwen3.8-Flash-Next (4-Stream $\times$ 12 Macro-Blocks)};
+  \node[font=\small\bfseries, text=accentblue!80!black] (t2) at (8.7, 6.2) {Qwen3.8-Flash-Next (4-Stream $\times$ 12 Macro-Blocks)};
   % 4 residual highway lines
-  \foreach \x/\col in {3.5/accentblue, 3.62/cyan!70!black, 3.74/accentpurple, 3.86/accentpink} {
-    \draw[thick, color=\col] (\x, 4.9) -- (\x, 0.2);
+  \foreach \x/\col in {4.1/accentblue, 4.24/cyan!70!black, 4.38/accentpurple, 4.52/accentpink} {
+    \draw[thick, color=\col] (\x, 5.65) -- (\x, 0.15);
   }
-  \node[font=\scriptsize\bfseries, text=accentblue!80!black, rotate=90] at (3.22, 2.6) {4 Residual Streams ($4\times 2560 = 10{,}240$)};
+  \node[font=\scriptsize\bfseries, text=accentblue!80!black, rotate=90] at (3.72, 2.9) {4 Residual Streams ($4\times 2560 = 10{,}240$)};
 
-  \node[ple, minimum width=5.9cm] (q_ple) at (7.15, 4.55) {\textbf{Layer 1 Pre-Hook: Off-GPU N-Gram PLE (51.2B NVFP4)}\\[-1pt]\scriptsize \texttt{io\_uring} disk gather ($16\times 90$\,B) $\to$ key/val proj $\to$ 3-dilated conv1d};
-  \node[hc, minimum width=5.9cm] (q_hc1) at (7.15, 3.65) {\textbf{Hyper-Connection Mixer} (BF12 down + BF16 up)\\[-1pt]\scriptsize Folds prev block ($2\sigma(\mathrm{inj}/4)$); low-rank $10240\to 320\to 10240$ read};
-  \node[gdn, minimum width=2.85cm] (q_gdn) at (5.62, 2.65) {\textbf{3$\times$ GDN (36 Layers)}\\[-1pt]\scriptsize MXFP8 projs + conv1d\\[-1pt]Fixed 3\,MiB FP32 state};
-  \node[qsa, minimum width=2.85cm] (q_qsa) at (8.68, 2.65) {\textbf{1$\times$ QSA (12 Layers)}\\[-1pt]\scriptsize 4-tok block indexer\\[-1pt]Top-512 ($\le 2051$ FP8 KV)};
-  \node[hc, minimum width=5.9cm] (q_hc2) at (7.15, 1.72) {\textbf{Hyper-Connection Mixer} $\to$ blends GDN/QSA, reads for MoE};
-  \node[moe, minimum width=5.9cm] (q_moe) at (7.15, 0.90) {\textbf{Ultra-Sparse MoE (512 Routed + 1 Shared)}\\[-1pt]\scriptsize BF16 Softmax Router $\to$ Top-10 NVFP4 SwiGLU + MXFP8 Shared};
-  \node[head, minimum width=5.9cm] (q_head) at (7.15, 0.08) {\textbf{Final HC $\to$ BF12 \texttt{lm\_head} (248,320)} + Optional MTP Draft};
+  \node[ple, minimum width=8.2cm] (q_ple) at (9.1, 5.25) {\textbf{Layer 1 Pre-Hook: Off-GPU N-Gram PLE (51.2B NVFP4)}\\[-1pt]\scriptsize \texttt{io\_uring} disk gather ($16\times 90$\,B) $\to$ key/val proj $\to$ 3-dilated conv1d};
+  \node[hc, minimum width=8.2cm] (q_hc1) at (9.1, 4.20) {\textbf{Hyper-Connection Mixer} (BF12 down + BF16 up)\\[-1pt]\scriptsize Folds prev block ($2\sigma(\mathrm{inj}/4)$); low-rank $10240\to 320\to 10240$ read};
+  \node[gdn, minimum width=3.9cm] (q_gdn) at (6.95, 3.00) {\textbf{3$\times$ GDN (36 Layers)}\\[-1pt]\scriptsize MXFP8 projs + conv1d\\[-1pt]Fixed 3\,MiB FP32 state};
+  \node[qsa, minimum width=3.9cm] (q_qsa) at (11.25, 3.00) {\textbf{1$\times$ QSA (12 Layers)}\\[-1pt]\scriptsize 4-tok block indexer\\[-1pt]Top-512 ($\le 2051$ FP8 KV)};
+  \node[hc, minimum width=8.2cm] (q_hc2) at (9.1, 1.85) {\textbf{Hyper-Connection Mixer} $\to$ blends GDN/QSA, reads for MoE};
+  \node[moe, minimum width=8.2cm] (q_moe) at (9.1, 0.95) {\textbf{Ultra-Sparse MoE (512 Routed + 1 Shared)}\\[-1pt]\scriptsize BF16 Softmax Router $\to$ Top-10 NVFP4 SwiGLU + MXFP8 Shared};
+  \node[head, minimum width=8.2cm] (q_head) at (9.1, 0.05) {\textbf{Final HC $\to$ BF12 \texttt{lm\_head} (248,320)} + Optional MTP Draft};
 
-  \foreach \y in {4.55, 3.65, 1.72, 0.08} {
-    \draw[thick, color=accentblue!70!black] (3.86, \y) -- (4.20, \y);
+  \foreach \y in {5.25, 4.20, 1.85, 0.05} {
+    \draw[thick, color=accentblue!70!black] (4.52, \y) -- (5.00, \y);
   }
-\end{tikzpicture}
+\end{tikzpicture}%
+}
 \caption{High-level comparison between a uniform GPT-2 block and Qwen3.8-Flash-Next's 4-stream hybrid macro-block (3 GDN + 1 QSA layers repeated 12 times = 48 layers), Layer-1 off-GPU PLE hook, ultra-sparse MoE, and untied lossless BF12 output head.}
 \label{fig:gpt2-vs-qwen}
 \end{figure}
