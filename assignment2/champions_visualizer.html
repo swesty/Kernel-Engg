@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assignment 2 Champions Visualizer · swesty</title>
+<style>
+  :root{
+    --bg:#0c1017; --panel:#141923; --panel2:#1b2230; --ink:#eaf0f8; --dim:#93a4bc; --line:#263448;
+    --accent:#7dd3fc; --ld:#38bdf8; --bc:#e879f9; --acc:#f59e0b; --st:#22c55e; --lane:#fde047; --bad:#f87171;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif}
+  nav.top{display:flex;justify-content:space-between;align-items:center;padding:10px 22px;border-bottom:1px solid var(--line);font-size:13px}
+  nav.top a{color:var(--accent);text-decoration:none}
+  nav.top a:hover{text-decoration:underline}
+  header{padding:16px 22px 8px}
+  .eyebrow{text-transform:uppercase;font-size:11px;letter-spacing:.16em;color:var(--accent);margin-bottom:4px}
+  h1{font-size:22px;margin:0 0 5px;letter-spacing:-.02em}
+  .sub{color:var(--dim);font-size:13px;max-width:1100px}
+  .sub b{color:var(--ink)}
+  .kpi-strip{display:flex;flex-wrap:wrap;gap:10px;padding:8px 22px 2px}
+  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 12px;font-size:12.5px}
+  .kpi .k{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+  .kpi .v{font-size:16px;font-weight:700;color:#fff;font-variant-numeric:tabular-nums}
+  .kpi .v.hi{color:#4ade80}
+  .tabs{display:flex;gap:6px;padding:10px 22px 0;flex-wrap:wrap}
+  .tab{background:var(--panel);border:1px solid var(--line);color:var(--dim);padding:8px 14px;border-radius:8px 8px 0 0;cursor:pointer;font-weight:600;font-size:13px;transition:background .12s,color .12s}
+  .tab:hover{color:var(--ink)}
+  .tab.on{color:#fff;border-bottom-color:var(--panel2);background:var(--panel2)}
+  .tab .badge{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:10px;font-size:11px;background:#263448;color:var(--accent);font-variant-numeric:tabular-nums}
+  .tab.on .badge{background:#0ea5e933;color:#7dd3fc}
+  main{background:var(--panel2);margin:0 22px 26px;border:1px solid var(--line);border-radius:0 10px 10px 10px;padding:16px 18px}
+  .meta{color:#cbd5e1;font-size:12.5px;margin:0 0 6px;font-variant-numeric:tabular-nums}
+  .blurb{margin:0 0 12px;color:var(--dim);max-width:1150px;font-size:13.5px}
+  .blurb b{color:#fff}
+  .controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:14px}
+  .controls label{color:var(--dim);font-size:12px;display:flex;align-items:center;gap:6px}
+  .controls input[type=range]{width:120px;accent-color:var(--accent)}
+  .controls input[type=number]{width:66px;background:#252f42;color:#fff;border:1px solid #374761;border-radius:5px;padding:3px 6px;font:12px ui-monospace,Menlo,monospace}
+  .controls .val{color:#fff;font-variant-numeric:tabular-nums;min-width:26px;display:inline-block;font-family:ui-monospace,Menlo,monospace}
+  button{background:#252f42;color:var(--ink);border:1px solid #374761;border-radius:6px;padding:5px 10px;cursor:pointer;font-weight:600;font-size:12px}
+  button:hover{background:#314059}
+  button.on{background:#0284c7;border-color:#38bdf8;color:#fff}
+  .phase-group{display:flex;gap:4px}
+  .layout{display:grid;grid-template-columns:1fr 370px;gap:14px;align-items:start}
+  @media(max-width:1180px){.layout{grid-template-columns:1fr}}
+  .viz-grid{display:grid;grid-template-columns:repeat(2,minmax(290px,1fr));gap:14px;align-items:start}
+  @media(max-width:860px){.viz-grid{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:11px 12px}
+  .card.wide{grid-column:1 / -1}
+  .card h3{margin:0 0 3px;font-size:13.5px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+  .card .cap{color:var(--dim);font-size:11.5px;margin-bottom:8px;line-height:1.4}
+  canvas{display:block;max-width:100%;border-radius:4px;cursor:crosshair}
+  .side{display:flex;flex-direction:column;gap:12px}
+  .metrics div{display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px dashed #253044;font-size:12.5px}
+  .metrics div:last-child{border-bottom:0}
+  .metrics div span:first-child{color:var(--dim)}
+  .metrics div span:last-child{font-variant-numeric:tabular-nums;color:#fff;text-align:right;font-family:ui-monospace,Menlo,monospace}
+  .metrics .good{color:#4ade80!important}
+  .metrics .warn{color:#facc15!important}
+  .metrics .bad{color:#f87171!important}
+  .trace-box{font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;background:#0e131c;border:1px solid #243044;border-radius:6px;padding:9px 10px;color:#cbd5e1}
+  .trace-box b{color:var(--lane)}
+  .trace-box .hl{color:#4ade80;font-weight:700}
+  pre.code{margin:0;font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre;overflow-x:auto;background:#0e131c;border:1px solid #243044;border-radius:6px;padding:8px 0}
+  pre.code .ln{display:block;padding:0 10px;border-left:3px solid transparent;color:#8ea0b8}
+  pre.code .ln.hot{background:#2d2511;border-left-color:var(--acc);color:#fff}
+  .legend{display:flex;flex-wrap:wrap;gap:10px;font-size:11.5px;color:var(--dim);margin-top:8px}
+  .legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+  .pill-row{display:flex;gap:5px}
+  .pill{padding:2px 8px;font-size:11px;border-radius:99px;background:#222c3e;color:var(--dim);border:1px solid #32425b;cursor:pointer}
+  .pill.on{background:#0284c7;color:#fff;border-color:#38bdf8}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px}
+  th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#1f2839;color:#cbd5e1;font-weight:650}
+  td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;font-family:ui-monospace,Menlo,monospace}
+  .bar-row{display:grid;grid-template-columns:230px 1fr 125px;gap:10px;align-items:center;margin:7px 0;font-size:12.5px}
+  @media(max-width:720px){.bar-row{grid-template-columns:1fr}}
+  .bar-track{height:18px;background:#0e131c;border:1px solid #243044;border-radius:4px;overflow:hidden;position:relative}
+  .bar-fill{height:100%;border-radius:3px}
+  .hide{display:none!important}
+  .bank-strip{display:grid;grid-template-columns:repeat(32,1fr);gap:2px;margin-top:8px}
+  .bank-cell{height:24px;border-radius:2px;display:flex;flex-direction:column;align-items:center;justify-content:center;font:9px/1 ui-monospace,monospace;background:#1e2636;color:#64748b;border:1px solid #263448}
+  .bank-cell.hit1{background:#0284c7;color:#fff;border-color:#38bdf8}
+  .bank-cell.hit2{background:#9333ea;color:#fff;border-color:#c084fc}
+  .bank-cell.hit8{background:#dc2626;color:#fff;border-color:#f87171}
+  .bank-cell.hitB{background:#15803d;color:#fff;border-color:#4ade80}
+  footer{padding:0 22px 24px;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<nav class="top" aria-label="Kernel tools">
+  <a href="/kernels/">← Kernel tools</a>
+  <span>Qwen3-8B MLP Up-Projection · H100 SXM FP32 (TF32 off) · Run <code>ap-ZD6AUGVKROZgvnqelfqmhZ</code></span>
+</nav>
+<header>
+  <div class="eyebrow">Assignment 2 · Autotuned Champions Visualizer</div>
+  <h1>Three shapes, three winners: how <code>best.json</code> maps onto an H100.</h1>
+  <div class="sub">Interactive geometry, shared-memory bank map, 132-SM wave launcher, and element <b>C[834][6261]</b> tracer for the three autotuned FP32 SGEMM champions (<b>K = 4,096, N = 12,288</b>) plus the Problem 14 <code>M = 128</code> ablation.</div>
+</header>
+
+<div class="kpi-strip">
+  <div class="kpi"><div class="k">M = 128 Champion</div><div class="v">62.2% <span style="font-size:12px;color:var(--dim);font-weight:500">456.6 µs · K6 32×128</span></div></div>
+  <div class="kpi"><div class="k">M = 1,024 Champion</div><div class="v">78.0% <span style="font-size:12px;color:var(--dim);font-weight:500">2,530.7 µs · K7 64×256</span></div></div>
+  <div class="kpi"><div class="k">M = 8,192 Champion</div><div class="v hi">80.6% <span style="font-size:12px;color:var(--dim);font-weight:500">19,800 µs · K7 64×256</span></div></div>
+  <div class="kpi"><div class="k">Final Geometric Mean</div><div class="v hi">73.1% <span style="font-size:12px;color:var(--dim);font-weight:500">of cuBLAS FP32</span></div></div>
+  <div class="kpi"><div class="k">P14 M = 128 Ablation</div><div class="v" style="color:var(--accent)">71.4% <span style="font-size:12px;color:var(--dim);font-weight:500">K7 Split-K=4 · 70.7% cp.async</span></div></div>
+</div>
+
+<div class="tabs" id="tabs"></div>
+
+<main>
+  <div id="kernelView">
+    <div class="meta" id="meta"></div>
+    <p class="blurb" id="blurb"></p>
+
+    <div class="controls">
+      <div class="phase-group">
+        <button id="phLoad" data-ph="load">1. Load A/B → SMEM</button>
+        <button id="phComp" data-ph="compute" class="on">2. Compute k-step</button>
+        <button id="phStore" data-ph="store">3. Store C</button>
+      </div>
+      <button id="prev">◀</button>
+      <button id="play">▶ play</button>
+      <button id="next">▶</button>
+      <label>k step <input type="range" id="kStep" min="0" max="31" value="0"><span class="val" id="kStepV">0</span></label>
+      <label>warp <input type="range" id="warpSel" min="0" max="7" value="0"><span class="val" id="warpV">0</span></label>
+      <label>lane <input type="range" id="laneSel" min="0" max="31" value="0"><span class="val" id="laneV">0</span></label>
+      <label><input type="checkbox" id="showAllW" checked> color all 8 warps</label>
+      <label>C[<input type="number" id="rowIn" min="0" max="8191" value="834">][<input type="number" id="colIn" min="0" max="12287" value="6261">]</label>
+      <button id="jumpElem">Jump to element</button>
+    </div>
+
+    <div class="layout">
+      <div class="viz-grid">
+        <div class="card">
+          <h3>
+            <span id="hBlock">Block tile C</span>
+            <span style="font-size:11px;color:var(--dim);font-weight:400">Click any cell to inspect</span>
+          </h3>
+          <div class="cap" id="capBlock"></div>
+          <canvas id="cvBlock" width="460" height="220"></canvas>
+          <div class="legend" id="legBlock"></div>
+        </div>
+
+        <div class="card">
+          <h3>
+            <span id="hWarp">Warp tile &amp; 32-lane sub-tiles</span>
+            <span id="warpDimTag" style="font-size:11px;color:var(--accent);font-family:ui-monospace,monospace"></span>
+          </h3>
+          <div class="cap" id="capWarp"></div>
+          <canvas id="cvWarp" width="460" height="220"></canvas>
+          <div class="legend">
+            <span><i style="background:#fde047"></i>selected lane's patch(es)</span>
+            <span><i style="background:#f87171"></i>traced C[r][c]</span>
+            <span><i style="background:#38bdf8"></i>sub-tile boundary</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>
+            <span id="hSmem">Shared memory (As transposed + Bs)</span>
+            <span id="smemTag" style="font-size:11px;color:var(--accent);font-family:ui-monospace,monospace"></span>
+          </h3>
+          <div class="cap" id="capSmem"></div>
+          <canvas id="cvSmem" width="460" height="170"></canvas>
+          <div style="font-size:11px;color:var(--dim);margin-top:6px" id="bankLabel">32 SMEM banks (4-byte words):</div>
+          <div class="bank-strip" id="bankStrip"></div>
+        </div>
+
+        <div class="card">
+          <h3>
+            <span>H100 132-SM grid (11 × 12)</span>
+            <div class="pill-row" id="smShapePills">
+              <span class="pill" data-m="128">M=128</span>
+              <span class="pill" data-m="1024">M=1,024</span>
+              <span class="pill" data-m="8192">M=8,192</span>
+            </div>
+          </h3>
+          <div class="cap" id="capSm"></div>
+          <canvas id="cvSm" width="460" height="205"></canvas>
+          <div class="legend">
+            <span><i style="background:#1e293b;border:1px solid #f87171"></i>0 blocks (idle SM!)</span>
+            <span><i style="background:#0369a1"></i>1 block</span>
+            <span><i style="background:#0284c7"></i>2+ blocks (full occupancy)</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="side">
+        <div class="card">
+          <h3>Hardware &amp; Occupancy Card</h3>
+          <div class="metrics" id="metricsCard"></div>
+        </div>
+
+        <div class="card">
+          <h3>Element Index Trace (live)</h3>
+          <div class="trace-box" id="traceBox"></div>
+        </div>
+
+        <div class="card">
+          <h3>Kernel Code (<span id="codeFile"></span>)</h3>
+          <pre class="code" id="codeBox"></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="compareView" class="hide">
+    <div class="meta">Autotune (<code>ap-EmScxDVQyTEr7CzDyygPcP</code>, 496 configs) · Final (<code>ap-ZD6AUGVKROZgvnqelfqmhZ</code>) · P14 Ablation (<code>ap-ZXQkMNjwFb9RC6sJa4qAgX</code>)</div>
+    <p class="blurb">Why no single configuration can win all three shapes: at <b>M = 128</b>, big 64×256 tiles launch only 96 blocks and leave <b>36 of 132 SMs idle</b>; at <b>M = 1,024 &amp; 8,192</b>, those same 64×256 tiles fill every SM across 3–23 waves and win on <b>2× higher global reuse</b> (51.2 vs 25.6 FMAs/load) and half the SMEM reads/FMA (0.25 vs 0.50).</p>
+
+    <div class="viz-grid">
+      <div class="card wide">
+        <h3>1. The Three Champions Side-by-Side (<code>best.json</code> · Final Run)</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Shape (M)</th><th>Champion</th><th>Tile (BM×BN×BK)</th><th>Warp / Patch</th>
+              <th class="n">Thr / Reg / SMEM</th><th class="n">b/SM (w/quad)</th>
+              <th class="n">Blocks (Waves)</th><th class="n">Reuse / SMEM rds</th>
+              <th class="n">Final Time</th><th class="n">TFLOP/s</th><th class="n">% cuBLAS</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>M = 128</b></td><td><code>k6_32x128_bk32_4x4</code></td><td>32 × 128 × 32</td><td>8 strips (4×128), 4×4 patch</td>
+              <td class="n">256 / 64 / 20 KB</td><td class="n">4 (8.0)</td>
+              <td class="n">384 (0.73)</td><td class="n">25.6 / 0.50</td>
+              <td class="n">456.6 µs</td><td class="n">28.22</td><td class="n" style="color:#facc15;font-weight:700">62.2%</td>
+            </tr>
+            <tr>
+              <td><b>M = 1,024</b></td><td><code>k7_64x256_bk32_w64x32_it2_8x4</code></td><td>64 × 256 × 32</td><td>1×8 warps (64×32), 1×2 sub, 8×4</td>
+              <td class="n">256 / 125 / 40 KB</td><td class="n">2 (4.0)</td>
+              <td class="n">768 (2.91)</td><td class="n">51.2 / 0.25</td>
+              <td class="n">2,530.7 µs</td><td class="n">40.73</td><td class="n" style="color:#4ade80;font-weight:700">78.0%</td>
+            </tr>
+            <tr>
+              <td><b>M = 8,192</b></td><td><code>k7_64x256_bk32_w32x64_it2_4x4</code></td><td>64 × 256 × 32</td><td>2×4 warps (32×64), 2×2 sub, 4×4</td>
+              <td class="n">256 / 125 / 40 KB</td><td class="n">2 (4.0)</td>
+              <td class="n">6,144 (23.27)</td><td class="n">51.2 / 0.25</td>
+              <td class="n">19,799.7 µs</td><td class="n">41.65</td><td class="n" style="color:#4ade80;font-weight:700">80.6%</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h3>2. Problem 12(c) — 3 × 3 Regret Matrix (% of column's best)</h3>
+        <div class="cap">Running each shape's champion at all three shapes. Best single compromise across all three: <code>k7_64x64_bk16_w64x32_it2_8x4</code> (86.4% / 86.9% / 87.9%) — still loses 12–14% everywhere!</div>
+        <table>
+          <thead><tr><th>Winner at</th><th>Configuration</th><th class="n">M = 128</th><th class="n">M = 1,024</th><th class="n">M = 8,192</th></tr></thead>
+          <tbody>
+            <tr><td><b>M = 128</b></td><td><code>k6_32x128_bk32_4x4</code></td><td class="n" style="color:#4ade80;font-weight:700">100.0%</td><td class="n" style="color:#f87171">72.4%</td><td class="n" style="color:#f87171">74.2%</td></tr>
+            <tr><td><b>M = 1,024</b></td><td><code>k7_64x256_bk32_w64x32_it2_8x4</code></td><td class="n" style="color:#f87171">73.8%</td><td class="n" style="color:#4ade80;font-weight:700">100.0%</td><td class="n" style="color:#4ade80">99.9%</td></tr>
+            <tr><td><b>M = 8,192</b></td><td><code>k7_64x256_bk32_w32x64_it2_4x4</code></td><td class="n" style="color:#f87171">74.0%</td><td class="n" style="color:#4ade80">99.8%</td><td class="n" style="color:#4ade80;font-weight:700">100.0%</td></tr>
+            <tr><td><b>Compromise</b></td><td><code>k7_64x64_bk16_w64x32_it2_8x4</code></td><td class="n" style="color:#facc15">86.4%</td><td class="n" style="color:#facc15">86.9%</td><td class="n" style="color:#facc15">87.9%</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h3>3. Problem 14 — Closing the M = 128 Gap (3-Way Ablation)</h3>
+        <div class="cap">Measured on H100 at M = 128 (cuBLAS = 284.0 µs, 45.36 TF/s, run <code>ap-ZXQkMNjwFb9RC6sJa4qAgX</code>). Eliminating As store conflicts didn't move the needle; hiding sync GMEM waits (<code>cp.async</code>) and fixing grid starvation (<code>Split-K = 4</code>) each closed ~1/3 of the gap independently!</div>
+        <div id="p14Bars"></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer>Built for Vizuara Kernel Engineering Assignment 2 · Sources: <code>assignment2/best.json</code>, <code>results/tune.json</code>, <code>results/final.json</code>, <code>results/exp_p14.json</code>.</footer>
+
+<script>
+const WARP_COLORS = [
+  "#0284c7","#7c3aed","#059669","#d97706",
+  "#db2777","#2563eb","#0d9488","#ca8a04"
+];
+
+const CHAMPS = [
+  {
+    id: "m128",
+    tab: "M = 128 · K6 32×128",
+    badge: "62.2%",
+    name: "k6_32x128_bk32_4x4",
+    fam: "k6",
+    M: 128, K: 4096, N: 12288,
+    BM: 32, BN: 128, BK: 32,
+    WM: 4, WN: 128, WMITER: 1, WNITER: 1, WSUBM: 4, WSUBN: 128,
+    TM: 4, TN: 4,
+    NT: 256, warps: 8, regs: 64, rAlloc: 64, smem: 20480, bSM: 4,
+    timeUs: 456.6, tflops: 28.22, cublasUs: 284.1, pct: 62.2, tuneUs: 457.7,
+    defaultElem: [66, 6261],
+    blurb: "At <b>M = 128</b>, big 64×256 tiles launch only 96 blocks and leave 36 of 132 SMs idle. Shrinking the tile to <b>32 × 128</b> launches <b>384 blocks</b> (0 idle SMs, 2–3 blocks/SM), while <b>4 × 4</b> patches keep registers at 64 so 4 blocks fit per SM (8 warps/quadrant) and <code>BK = 32</code> cuts barriers to 256/block.",
+    codeFile: "kernels/k6_vec.cu",
+    code: [
+      {p:"load",  t:"// Load As transposed (32x32, 4 KB): 8-way bank conflict at BK=32"},
+      {p:"load",  t:"float4 v = *(float4*)&A[r * K + k0 + c];"},
+      {p:"load",  t:"As[(c+0)*BM + r]=v.x; As[(c+1)*BM + r]=v.y; ..."},
+      {p:"load",  t:"*(float4*)&Bs[r * BN + c] = *(float4*)&B[(k0+r)*N + c];"},
+      {p:"load",  t:"__syncthreads();"},
+      {p:"compute",t:"for (int k = 0; k < 32; ++k) {"},
+      {p:"compute",t:"  float4 a = *(float4*)&As[k * 32 + trow];  // 100% warp broadcast"},
+      {p:"compute",t:"  float4 b = *(float4*)&Bs[k * 128 + tcol]; // 32 lanes contiguous"},
+      {p:"compute",t:"  for (i=0..3) for (j=0..3) acc[i][j] += a[i] * b[j];"},
+      {p:"compute",t:"}"},
+      {p:"store", t:"for (int i = 0; i < 4; ++i)"},
+      {p:"store", t:"  *(float4*)&C[(trow + i)*N + tcol] = make_float4(acc[i][0..3]);"}
+    ]
+  },
+  {
+    id: "m1024",
+    tab: "M = 1,024 · K7 64×256 (w64×32)",
+    badge: "78.0%",
+    name: "k7_64x256_bk32_w64x32_it2_8x4",
+    fam: "k7",
+    M: 1024, K: 4096, N: 12288,
+    BM: 64, BN: 256, BK: 32,
+    WM: 64, WN: 32, WMITER: 1, WNITER: 2, WSUBM: 64, WSUBN: 16,
+    TM: 8, TN: 4,
+    NT: 256, warps: 8, regs: 125, rAlloc: 128, smem: 40960, bSM: 2,
+    timeUs: 2530.7, tflops: 40.73, cublasUs: 1972.9, pct: 78.0, tuneUs: 2550.4,
+    defaultElem: [834, 6261],
+    blurb: "The <b>M = 1,024 champion</b> (your Problem 13b card!): splits a <b>64 × 256</b> block tile (51.2 FMAs/global load!) into a <b>1 × 8 strip of 64 × 32 warp tiles</b>. Each warp steps across <b>WNITER = 2</b> sub-tiles of 64 × 16, giving every thread two 8 × 4 patches (64 sums, 0.25 SMEM reads/FMA). At <b>125 regs</b> (≤ 128 sweet spot!), 2 blocks fit per SM → <b>4 warps/quadrant</b> and <b>2.91 waves</b> (97.0% wave eff.).",
+    codeFile: "kernels/k7_warptile.cu",
+    code: [
+      {p:"load",  t:"// BM=64, BN=256, BK=32 -> As=8 KB, Bs=32 KB (40 KB total)"},
+      {p:"load",  t:"float4 v = *(float4*)&A[r * K + k0 + c];  // transpose into As"},
+      {p:"load",  t:"*(float4*)&Bs[r * 256 + c] = *(float4*)&B[(k0+r)*N + c];"},
+      {p:"load",  t:"__syncthreads();"},
+      {p:"compute",t:"for (int k = 0; k < 32; ++k) {"},
+      {p:"compute",t:"  // WMITER=1, TM=8 -> load 8 A vals (lrow..lrow+7)"},
+      {p:"compute",t:"  // WNITER=2, TN=4 -> 2 float4 loads from Bs (wn=0,1)"},
+      {p:"compute",t:"  for (wm=0) for (wn=0..1) for (i=0..7) for (j=0..3)"},
+      {p:"compute",t:"    acc[i][wn*4 + j] += a[i] * b[wn*4 + j];"},
+      {p:"compute",t:"}"},
+      {p:"store", t:"// Write two 8x4 patches (4-wide float4 stores)"},
+      {p:"store", t:"*(float4*)&C[(wrow+lrow+i)*N + wcol+wn*16+lcol] = ...;"}
+    ]
+  },
+  {
+    id: "m8192",
+    tab: "M = 8,192 · K7 64×256 (w32×64)",
+    badge: "80.6%",
+    name: "k7_64x256_bk32_w32x64_it2_4x4",
+    fam: "k7",
+    M: 8192, K: 4096, N: 12288,
+    BM: 64, BN: 256, BK: 32,
+    WM: 32, WN: 64, WMITER: 2, WNITER: 2, WSUBM: 16, WSUBN: 32,
+    TM: 4, TN: 4,
+    NT: 256, warps: 8, regs: 125, rAlloc: 128, smem: 40960, bSM: 2,
+    timeUs: 19799.7, tflops: 41.65, cublasUs: 15968.4, pct: 80.6, tuneUs: 19937.5,
+    defaultElem: [834, 6261],
+    blurb: "Hits <b>80.6% of cuBLAS</b> at <b>M = 8,192</b>! Same 64 × 256 block tile, 256 threads, 125 regs, and 40 KB SMEM as the M = 1,024 winner — but flips the warp tile to a <b>2 × 4 grid of 32 × 64 warps</b> with <b>2 × 2 sub-tiles of 16 × 32</b>. Every thread now owns <b>four 4 × 4 patches</b> (still 64 sums = 8 × 8 effective), achieving <b>23.27 waves</b> (97.0% wave eff.) and 99.8% parity with the M = 1,024 champion.",
+    codeFile: "kernels/k7_warptile.cu",
+    code: [
+      {p:"load",  t:"// BM=64, BN=256, BK=32 -> As=8 KB, Bs=32 KB (40 KB total)"},
+      {p:"load",  t:"float4 v = *(float4*)&A[r * K + k0 + c];  // transpose into As"},
+      {p:"load",  t:"*(float4*)&Bs[r * 256 + c] = *(float4*)&B[(k0+r)*N + c];"},
+      {p:"load",  t:"__syncthreads();"},
+      {p:"compute",t:"for (int k = 0; k < 32; ++k) {"},
+      {p:"compute",t:"  // WMITER=2, TM=4 -> 2x4 A vals (wm=0,1; WSUBM=16)"},
+      {p:"compute",t:"  // WNITER=2, TN=4 -> 2 float4 B loads (wn=0,1; WSUBN=32)"},
+      {p:"compute",t:"  for (wm=0..1) for (wn=0..1) for (i=0..3) for (j=0..3)"},
+      {p:"compute",t:"    acc[wm*4+i][wn*4+j] += a[wm*4+i] * b[wn*4+j];"},
+      {p:"compute",t:"}"},
+      {p:"store", t:"// Write four 4x4 patches across the 2x2 sub-tiles"},
+      {p:"store", t:"*(float4*)&C[(wrow+wm*16+lrow+i)*N + wcol+wn*32+lcol] = ...;"}
+    ]
+  }
+];
+
+const P14_DATA = [
+  {name:"cuBLAS FP32 (target)", pct:100.0, us:284.0, color:"#64748b", note:"45.36 TF/s"},
+  {name:"Exp 3b · K7 + Split-K = 4 (384 blks)", pct:71.4, us:397.6, color:"#22c55e", note:"+9.3 pts · 1.55× vs K7"},
+  {name:"Exp 2 · K6 + 2-stage cp.async", pct:70.7, us:401.5, color:"#38bdf8", note:"+8.6 pts · -55.8 µs"},
+  {name:"Exp 3a · K7 + Split-K = 2 (192 blks)", pct:63.0, us:450.9, color:"#34d399", note:"0 idle SMs"},
+  {name:"Baseline A · K6 32×128 champ", pct:62.1, us:457.3, color:"#f59e0b", note:"M=128 best.json"},
+  {name:"Exp 1 · K6 + XOR-swizzle As", pct:61.4, us:462.9, color:"#f87171", note:"-0.7 pts (refuted)"},
+  {name:"Baseline B · K7 64×256 (96 blks)", pct:46.1, us:616.3, color:"#94a3b8", note:"36 idle SMs"}
+];
+
+let curIdx = 1; // default to M=1024 (Problem 13b card!)
+let phase = "compute";
+let kStep = 0;
+let selWarp = 3;
+let selLane = 1;
+let showAllW = true;
+let smViewM = 1024;
+let elemR = 834, elemC = 6261;
+let playTimer = null;
+
+const $ = id => document.getElementById(id);
+
+function traceElement(c, r, col) {
+  r = Math.max(0, Math.min(c.M - 1, r|0));
+  col = Math.max(0, Math.min(c.N - 1, col|0));
+  const by = Math.floor(r / c.BM), bx = Math.floor(col / c.BN);
+  const rb = r % c.BM, cb = col % c.BN;
+  if (c.fam === "k6") {
+    const patchesPerRow = c.BN / c.TN;
+    const pr = Math.floor(rb / c.TM), pc = Math.floor(cb / c.TN);
+    const tid = pr * patchesPerRow + pc;
+    const warp = Math.floor(tid / 32), lane = tid % 32;
+    const ai = rb % c.TM, aj = cb % c.TN;
+    return {r, col, bx, by, rb, cb, warp, rw: rb - warp*c.WM, cw: cb, wm:0, wn:0, rs: rb % c.TM, cs: cb % c.TN, lane, tid, ai, aj};
+  }
+  const warpsN = c.BN / c.WN;
+  const wr = Math.floor(rb / c.WM), wc = Math.floor(cb / c.WN);
+  const warp = wr * warpsN + wc;
+  const rw = rb % c.WM, cw = cb % c.WN;
+  const wm = Math.floor(rw / c.WSUBM), wn = Math.floor(cw / c.WSUBN);
+  const rs = rw % c.WSUBM, cs = cw % c.WSUBN;
+  const lanesN = c.WSUBN / c.TN;
+  const pr = Math.floor(rs / c.TM), pc = Math.floor(cs / c.TN);
+  const lane = pr * lanesN + pc;
+  const tid = warp * 32 + lane;
+  const ai = wm * c.TM + (rs % c.TM), aj = wn * c.TN + (cs % c.TN);
+  return {r, col, bx, by, rb, cb, wr, wc, warp, rw, cw, wm, wn, rs, cs, pr, pc, lane, tid, ai, aj};
+}
+
+function warpOrigin(c, w) {
+  if (c.fam === "k6") return {wrow: w * c.WM, wcol: 0};
+  const warpsN = c.BN / c.WN;
+  return {wrow: Math.floor(w / warpsN) * c.WM, wcol: (w % warpsN) * c.WN};
+}
+
+function lanePatchesInWarp(c, lane) {
+  const out = [];
+  if (c.fam === "k6") {
+    out.push({wm:0, wn:0, r0:0, c0: lane * c.TN, h: c.TM, w: c.TN});
+    return out;
+  }
+  const lanesN = c.WSUBN / c.TN;
+  const lrow = Math.floor(lane / lanesN) * c.TM;
+  const lcol = (lane % lanesN) * c.TN;
+  for (let wm = 0; wm < c.WMITER; wm++) {
+    for (let wn = 0; wn < c.WNITER; wn++) {
+      out.push({wm, wn, r0: wm * c.WSUBM + lrow, c0: wn * c.WSUBN + lcol, h: c.TM, w: c.TN});
+    }
+  }
+  return out;
+}
+
+function buildTabs() {
+  const el = $("tabs");
+  el.innerHTML = "";
+  CHAMPS.forEach((c, idx) => {
+    const b = document.createElement("button");
+    b.className = "tab" + (curIdx === idx ? " on" : "");
+    b.innerHTML = `${c.tab}<span class="badge">${c.badge}</span>`;
+    b.onclick = () => selectTab(idx);
+    el.appendChild(b);
+  });
+  const cmp = document.createElement("button");
+  cmp.className = "tab" + (curIdx === -1 ? " on" : "");
+  cmp.innerHTML = `Compare &amp; Regret + P14<span class="badge">73.1% GM</span>`;
+  cmp.onclick = () => selectTab(-1);
+  el.appendChild(cmp);
+}
+
+function selectTab(idx) {
+  stopPlay();
+  curIdx = idx;
+  buildTabs();
+  if (idx === -1) {
+    $("kernelView").classList.add("hide");
+    $("compareView").classList.remove("hide");
+    renderP14Bars();
+    return;
+  }
+  $("kernelView").classList.remove("hide");
+  $("compareView").classList.add("hide");
+  const c = CHAMPS[idx];
+  smViewM = c.M;
+  elemR = c.defaultElem[0];
+  elemC = c.defaultElem[1];
+  $("rowIn").max = c.M - 1;
+  $("rowIn").value = elemR;
+  $("colIn").value = elemC;
+  const tr = traceElement(c, elemR, elemC);
+  selWarp = tr.warp;
+  selLane = tr.lane;
+  $("warpSel").value = selWarp;
+  $("laneSel").value = selLane;
+  renderAll();
+}
+
+function renderP14Bars() {
+  const host = $("p14Bars");
+  host.innerHTML = "";
+  P14_DATA.forEach(d => {
+    const row = document.createElement("div");
+    row.className = "bar-row";
+    row.innerHTML = `<div><b>${d.name}</b><div style="font-size:11px;color:var(--dim)">${d.note}</div></div>
+      <div class="bar-track"><div class="bar-fill" style="width:${d.pct}%;background:${d.color}"></div></div>
+      <div style="text-align:right;font-family:ui-monospace,monospace">${d.us.toFixed(1)} µs · <b>${d.pct.toFixed(1)}%</b></div>`;
+    host.appendChild(row);
+  });
+}
+
+function renderAll() {
+  if (curIdx < 0) return;
+  const c = CHAMPS[curIdx];
+  const tr = traceElement(c, elemR, elemC);
+
+  $("kStepV").textContent = kStep;
+  $("warpV").textContent = selWarp;
+  $("laneV").textContent = selLane;
+  $("meta").innerHTML = `<b>${c.name}</b> · shape <b>${c.M.toLocaleString()} × 4,096 × 12,288</b> · final <b>${c.timeUs.toLocaleString()} µs</b> (${c.tflops} TF/s, <b>${c.pct}% of cuBLAS</b>) · ${c.NT} threads (${c.warps} warps), ${c.regs} regs, ${c.smem/1024} KB SMEM, <b>${c.bSM} blk/SM</b>`;
+  $("blurb").innerHTML = c.blurb;
+
+  document.querySelectorAll(".phase-group button").forEach(b => b.classList.toggle("on", b.dataset.ph === phase));
+  document.querySelectorAll("#smShapePills .pill").forEach(p => p.classList.toggle("on", Number(p.dataset.m) === smViewM));
+
+  drawBlockTile(c, tr);
+  drawWarpTile(c, tr);
+  drawSmemAndBanks(c);
+  drawSmGrid(c);
+  renderMetrics(c);
+  renderTrace(c, tr);
+  renderCode(c);
+}
+
+function drawBlockTile(c, tr) {
+  const cv = $("cvBlock"), ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#0e131c"; ctx.fillRect(0, 0, W, H);
+
+  const padL = 34, padT = 22, padR = 14, padB = 18;
+  const availW = W - padL - padR, availH = H - padT - padB;
+  const scale = Math.min(availW / c.BN, availH / c.BM);
+  const tw = c.BN * scale, th = c.BM * scale;
+  const ox = padL + (availW - tw) / 2, oy = padT + (availH - th) / 2;
+
+  cv._geom = {ox, oy, scale, BM: c.BM, BN: c.BN};
+
+  // Draw warp tiles
+  for (let w = 0; w < c.warps; w++) {
+    const {wrow, wcol} = warpOrigin(c, w);
+    const x = ox + wcol * scale, y = oy + wrow * scale;
+    const ww = c.WN * scale, wh = c.WM * scale;
+    const isSel = (w === selWarp);
+    ctx.fillStyle = showAllW ? (WARP_COLORS[w] + (isSel ? "88" : "36")) : (isSel ? "#0284c766" : "#1e2636");
+    ctx.fillRect(x, y, ww, wh);
+    ctx.strokeStyle = isSel ? "#fff" : "#334155";
+    ctx.lineWidth = isSel ? 1.8 : 1;
+    ctx.strokeRect(x + .5, y + .5, ww - 1, wh - 1);
+
+    ctx.fillStyle = isSel ? "#fff" : "#94a3b8";
+    ctx.font = "bold 11px ui-monospace,monospace";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("W" + w, x + ww / 2, y + wh / 2);
+  }
+
+  // Highlight selected lane's patches in block tile
+  const wo = warpOrigin(c, selWarp);
+  const patches = lanePatchesInWarp(c, selLane);
+  patches.forEach(p => {
+    const x = ox + (wo.wcol + p.c0) * scale;
+    const y = oy + (wo.wrow + p.r0) * scale;
+    ctx.fillStyle = phase === "store" ? "#22c55ecc" : "#fde047cc";
+    ctx.fillRect(x, y, p.w * scale, p.h * scale);
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 1;
+    ctx.strokeRect(x + .5, y + .5, p.w * scale - 1, p.h * scale - 1);
+  });
+
+  // Traced element crosshair
+  const ex = ox + (tr.cb + 0.5) * scale, ey = oy + (tr.rb + 0.5) * scale;
+  ctx.fillStyle = "#f87171";
+  ctx.beginPath(); ctx.arc(ex, ey, Math.max(3, scale * 1.4), 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "#fff"; ctx.lineWidth = 1; ctx.stroke();
+
+  // Axis labels
+  ctx.fillStyle = "#93a4bc"; ctx.font = "11px ui-monospace,monospace";
+  ctx.textAlign = "center"; ctx.fillText(`BN = ${c.BN} columns`, ox + tw / 2, oy - 8);
+  ctx.save(); ctx.translate(ox - 14, oy + th / 2); ctx.rotate(-Math.PI / 2);
+  ctx.fillText(`BM = ${c.BM}`, 0, 0); ctx.restore();
+  ctx.fillStyle = "#cbd5e1"; ctx.textAlign = "right";
+  ctx.fillText(`blockIdx = (${tr.bx}, ${tr.by})`, ox + tw, oy + th + 14);
+
+  $("hBlock").textContent = `Block tile C (${c.BM} × ${c.BN})`;
+  $("capBlock").innerHTML = c.fam === "k6"
+    ? `8 horizontal warp strips of <b>4 × 128</b> (32 lanes × 4×4 patch). Highlighted: <b>W${selWarp}, lane ${selLane}</b> (1 patch = 16 sums).`
+    : `<b>${c.BM/c.WM} × ${c.BN/c.WN}</b> grid of <b>${c.WM} × ${c.WN}</b> warp tiles. Highlighted: <b>W${selWarp}, lane ${selLane}</b> (${c.WMITER*c.WNITER} patches = ${c.WMITER*c.WNITER*c.TM*c.TN} sums).`;
+
+  const leg = $("legBlock");
+  leg.innerHTML = `<span><i style="background:${WARP_COLORS[selWarp]}"></i>selected warp W${selWarp}</span>` +
+    `<span><i style="background:${phase==='store'?'#22c55e':'#fde047'}"></i>lane ${selLane} (${patches.length} patch${patches.length>1?'es':''})</span>` +
+    `<span><i style="background:#f87171"></i>C[${tr.r}][${tr.col}] at local (${tr.rb}, ${tr.cb})</span>`;
+}
+
+function drawWarpTile(c, tr) {
+  const cv = $("cvWarp"), ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#0e131c"; ctx.fillRect(0, 0, W, H);
+
+  const padL = 32, padT = 22, padR = 14, padB = 18;
+  const availW = W - padL - padR, availH = H - padT - padB;
+  const scaleX = availW / c.WN, scaleY = availH / c.WM;
+  // Keep pleasant aspect ratio (allow mild stretch for 4x128 strip so lanes are readable!)
+  let sx, sy;
+  if (c.WM / c.WN < 0.15) {
+    sx = scaleX; sy = Math.min(scaleY, sx * 7);
+  } else {
+    const s = Math.min(scaleX, scaleY); sx = s; sy = s;
+  }
+  const ww = c.WN * sx, wh = c.WM * sy;
+  const ox = padL + (availW - ww) / 2, oy = padT + (availH - wh) / 2;
+
+  const lanesN = c.WSUBN / c.TN;
+  const lanesM = c.WSUBM / c.TM;
+
+  for (let wm = 0; wm < c.WMITER; wm++) {
+    for (let wn = 0; wn < c.WNITER; wn++) {
+      const subX = ox + wn * c.WSUBN * sx;
+      const subY = oy + wm * c.WSUBM * sy;
+      for (let pr = 0; pr < lanesM; pr++) {
+        for (let pc = 0; pc < lanesN; pc++) {
+          const lane = pr * lanesN + pc;
+          const x = subX + pc * c.TN * sx;
+          const y = subY + pr * c.TM * sy;
+          const pw = c.TN * sx, ph = c.TM * sy;
+          const isSel = (lane === selLane);
+          ctx.fillStyle = isSel ? (phase === "store" ? "#22c55ecc" : "#fde047cc") : ((pr + pc) % 2 ? "#1a2233" : "#151c2a");
+          ctx.fillRect(x, y, pw, ph);
+          ctx.strokeStyle = isSel ? "#fff" : "#2b384e";
+          ctx.lineWidth = isSel ? 1.5 : 0.75;
+          ctx.strokeRect(x + .5, y + .5, pw - 1, ph - 1);
+          if (pw >= 10 && ph >= 10) {
+            ctx.fillStyle = isSel ? "#0c1017" : "#8da0ba";
+            ctx.font = (isSel ? "bold " : "") + Math.max(8, Math.min(11, Math.floor(Math.min(pw, ph) * 0.65))) + "px ui-monospace,monospace";
+            ctx.textAlign = "center"; ctx.textBaseline = "middle";
+            ctx.fillText(String(lane), x + pw / 2, y + ph / 2);
+          }
+        }
+      }
+      // Sub-tile border
+      ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2;
+      ctx.strokeRect(subX + .5, subY + .5, c.WSUBN * sx - 1, c.WSUBM * sy - 1);
+    }
+  }
+
+  // If traced element is inside selected warp, mark it
+  if (tr.warp === selWarp) {
+    const ex = ox + (tr.cw + 0.5) * sx, ey = oy + (tr.rw + 0.5) * sy;
+    ctx.fillStyle = "#f87171";
+    ctx.beginPath(); ctx.arc(ex, ey, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.2; ctx.stroke();
+  }
+
+  ctx.fillStyle = "#93a4bc"; ctx.font = "11px ui-monospace,monospace";
+  ctx.textAlign = "center";
+  ctx.fillText(`WN = ${c.WN} (${c.WNITER} sub-tile${c.WNITER>1?'s':''} of ${c.WSUBN})`, ox + ww / 2, oy - 8);
+  ctx.save(); ctx.translate(ox - 12, oy + wh / 2); ctx.rotate(-Math.PI / 2);
+  ctx.fillText(`WM = ${c.WM}`, 0, 0); ctx.restore();
+  ctx.textAlign = "right"; ctx.fillStyle = "#cbd5e1";
+  ctx.fillText(`patch ${c.TM}×${c.TN} · lane ${selLane} = ${c.WMITER*c.WNITER} patch${c.WMITER*c.WNITER>1?'es':''}`, ox + ww, oy + wh + 14);
+
+  $("warpDimTag").textContent = `${c.WM}×${c.WN} → ${c.WMITER}×${c.WNITER} sub (${c.WSUBM}×${c.WSUBN})`;
+  $("capWarp").innerHTML = `Zoom of <b>W${selWarp}</b>. Blue borders separate the <b>${c.WMITER} × ${c.WNITER}</b> sub-tiles; inside each sub-tile, lanes 0–31 tile <b>${lanesM} × ${lanesN}</b> patches of <b>${c.TM} × ${c.TN}</b>.`;
+}
+
+function drawSmemAndBanks(c) {
+  const cv = $("cvSmem"), ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#0e131c"; ctx.fillRect(0, 0, W, H);
+
+  // Left: As transposed [BK x BM], Right: Bs row-major [BK x BN]
+  const top = 22, boxH = 128;
+  const asX = 18, asW = 115;
+  const bsX = 158, bsW = W - bsX - 16;
+
+  // Draw As
+  ctx.fillStyle = "#162033"; ctx.fillRect(asX, top, asW, boxH);
+  ctx.strokeStyle = "#334155"; ctx.strokeRect(asX + .5, top + .5, asW - 1, boxH - 1);
+  // Draw Bs
+  ctx.fillStyle = "#162033"; ctx.fillRect(bsX, top, bsW, boxH);
+  ctx.strokeStyle = "#334155"; ctx.strokeRect(bsX + .5, top + .5, bsW - 1, boxH - 1);
+
+  const rowH = boxH / c.BK;
+  const bankHits = new Array(32).fill(0);
+  const wo = warpOrigin(c, selWarp);
+  const patches = lanePatchesInWarp(c, selLane);
+
+  if (phase === "load") {
+    // Highlight As transpose store (8-way conflict at BK=32) & Bs float4 store (conflict-free)
+    ctx.fillStyle = "#f8717155";
+    ctx.fillRect(asX, top, asW, boxH);
+    ctx.fillStyle = "#22c55e55";
+    ctx.fillRect(bsX, top, bsW, boxH);
+    // Warp 0's first store: threads 0..31 write r=0..3, c=0,4,8..28 -> banks 0..3 hit 8x!
+    for (let b = 0; b < 4; b++) bankHits[b] = 8;
+    $("bankLabel").innerHTML = `Load phase · <b>As transpose store: 8-way bank conflict</b> (<code>min(32, BK/4) = 8</code> on banks 0–3) · Bs float4 store: conflict-free (1-way)`;
+  } else if (phase === "compute") {
+    // Active k row in As and Bs
+    const ky = top + kStep * rowH;
+    ctx.fillStyle = "#38bdf833";
+    ctx.fillRect(asX, ky, asW, Math.max(3, rowH));
+    ctx.fillRect(bsX, ky, bsW, Math.max(3, rowH));
+
+    // Warp's As slice (rows wo.wrow .. wo.wrow + WM) and Bs slice (cols wo.wcol .. wo.wcol + WN)
+    ctx.fillStyle = "#38bdf8bb";
+    ctx.fillRect(asX + (wo.wrow / c.BM) * asW, ky, (c.WM / c.BM) * asW, Math.max(4, rowH));
+    ctx.fillStyle = "#e879f9bb";
+    ctx.fillRect(bsX + (wo.wcol / c.BN) * bsW, ky, (c.WN / c.BN) * bsW, Math.max(4, rowH));
+
+    // Lane's exact a[] and b[] elements
+    patches.forEach(p => {
+      ctx.fillStyle = "#fde047";
+      ctx.fillRect(asX + ((wo.wrow + p.r0) / c.BM) * asW, ky - 1, Math.max(3, (p.h / c.BM) * asW), Math.max(6, rowH + 2));
+      ctx.fillRect(bsX + ((wo.wcol + p.c0) / c.BN) * bsW, ky - 1, Math.max(3, (p.w / c.BN) * bsW), Math.max(6, rowH + 2));
+    });
+
+    // Compute actual Bs read banks for warp at step k, wn=0
+    const lanesN = c.WSUBN / c.TN;
+    for (let pc = 0; pc < lanesN; pc++) {
+      for (let j = 0; j < c.TN; j++) {
+        const addr = kStep * c.BN + wo.wcol + pc * c.TN + j;
+        bankHits[addr % 32] = Math.max(bankHits[addr % 32], 1);
+      }
+    }
+    $("bankLabel").innerHTML = `Compute step <b>k = ${kStep}</b> · Bs contiguous <code>float4</code> reads (<b>0 bank conflicts</b> across active banks below) · As broadcast/shared across warp`;
+  } else {
+    ctx.fillStyle = "#22c55e33";
+    ctx.fillRect(asX, top, asW, boxH);
+    ctx.fillRect(bsX, top, bsW, boxH);
+    $("bankLabel").innerHTML = `Store phase · SMEM idle; threads write <code>acc[][]</code> directly to global <code>C</code> via coalesced 16-byte <code>float4</code> stores`;
+  }
+
+  // Labels
+  ctx.fillStyle = "#93a4bc"; ctx.font = "11px ui-monospace,monospace";
+  ctx.textAlign = "left";
+  ctx.fillText(`As[${c.BK}×${c.BM}] (${(c.BK*c.BM*4)/1024} KB)`, asX, 14);
+  ctx.fillText(`Bs[${c.BK}×${c.BN}] (${(c.BK*c.BN*4)/1024} KB)`, bsX, 14);
+  ctx.fillStyle = "#64748b";
+  ctx.fillText(`k = 0..${c.BK-1}`, asX, top + boxH + 14);
+  ctx.fillText(`n = 0..${c.BN-1}`, bsX, top + boxH + 14);
+
+  $("smemTag").textContent = `${c.smem / 1024} KB / 48 KB static`;
+  $("capSmem").innerHTML = `At <b>k = ${kStep}</b>, warp W${selWarp} reads <b>${c.WM}</b> unique words from <code>As</code> (blue) and <b>${c.WN}</b> from <code>Bs</code> (magenta); lane ${selLane}'s operands are gold.`;
+
+  const strip = $("bankStrip");
+  strip.innerHTML = "";
+  for (let b = 0; b < 32; b++) {
+    const d = document.createElement("div");
+    const h = bankHits[b];
+    d.className = "bank-cell" + (h >= 8 ? " hit8" : h >= 2 ? " hit2" : h === 1 ? " hit1" : "");
+    d.innerHTML = `<span>${b}</span>${h ? `<span style="font-size:8px">${h}×</span>` : ""}`;
+    strip.appendChild(d);
+  }
+}
+
+function drawSmGrid(c) {
+  const cv = $("cvSm"), ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#0e131c"; ctx.fillRect(0, 0, W, H);
+
+  const blocks = (smViewM / c.BM) * (c.N / c.BN);
+  const waveCap = 132 * c.bSM;
+  const waves = blocks / waveCap;
+  const wave1 = Math.min(blocks, waveCap);
+  const basePerSm = Math.floor(wave1 / 132);
+  const extraSms = wave1 % 132;
+  const idleSms = Math.max(0, 132 - blocks);
+
+  const cols = 12, rows = 11;
+  const padX = 12, padY = 10, gap = 3;
+  const cellW = (W - 2 * padX - (cols - 1) * gap) / cols;
+  const cellH = (H - 2 * padY - (rows - 1) * gap) / rows;
+
+  for (let i = 0; i < 132; i++) {
+    const r = Math.floor(i / cols), col = i % cols;
+    const x = padX + col * (cellW + gap), y = padY + r * (cellH + gap);
+    const nBlk = basePerSm + (i < extraSms ? 1 : 0);
+    ctx.fillStyle = nBlk === 0 ? "#181e2c" : nBlk === 1 ? "#0369a1" : nBlk === 2 ? "#0284c7" : "#0ea5e9";
+    ctx.fillRect(x, y, cellW, cellH);
+    ctx.strokeStyle = nBlk === 0 ? "#f87171" : "#38bdf855";
+    ctx.lineWidth = nBlk === 0 ? 1 : 0.7;
+    ctx.strokeRect(x + .5, y + .5, cellW - 1, cellH - 1);
+    ctx.fillStyle = nBlk === 0 ? "#f87171" : "#fff";
+    ctx.font = "bold 9.5px ui-monospace,monospace";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(String(nBlk), x + cellW / 2, y + cellH / 2);
+  }
+
+  const eff = blocks < 132 ? (blocks / 132 * 100).toFixed(1) + "% SMs active" : (waves / Math.ceil(waves) * 100).toFixed(1) + "% wave eff.";
+  $("capSm").innerHTML = `At <b>M = ${smViewM.toLocaleString()}</b>: <b>${blocks.toLocaleString()} blocks</b> across 132 SMs (cap <b>${c.bSM}/SM</b> = ${waveCap}/wave) → <b>${waves.toFixed(2)} waves</b> · <b style="color:${idleSms?'#f87171':'#4ade80'}">${idleSms} idle SMs</b> (${eff}).`;
+}
+
+function renderMetrics(c) {
+  const bThr = Math.floor(2048 / c.NT);
+  const wQuadMax = Math.floor(16384 / (c.rAlloc * 32));
+  const bReg = Math.floor((4 * wQuadMax) / c.warps);
+  const bSmem = Math.floor(233472 / c.smem);
+  const blocks = (c.M / c.BM) * (c.N / c.BN);
+  const waves = blocks / (132 * c.bSM);
+  const reuse = (c.BM * c.BN) / (c.BM + c.BN);
+  const mEff = c.WMITER * c.TM, nEff = c.WNITER * c.TN;
+  const smemRds = (mEff + nEff) / (mEff * nEff);
+  const paperRegs = mEff * nEff + mEff + nEff;
+  const rows = [
+    ["Measured time (final)", `${c.timeUs.toLocaleString()} µs (${c.tflops} TF/s)`],
+    ["Share of cuBLAS FP32", `<span class="${c.pct>=75?'good':'warn'}">${c.pct}%</span> (cuBLAS ${c.cublasUs} µs)`],
+    ["Threads / warps per blk", `${c.NT} thr (${c.warps} warps)`],
+    ["Regs (paper / actual / alloc)", `${paperRegs} / ${c.regs} / ${c.rAlloc} (0 spills)`],
+    ["Static SMEM / block", `${c.smem.toLocaleString()} B (${c.smem/1024} KB)`],
+    ["B_thr / B_reg / B_smem", `${bThr} / <b>${bReg}</b> / ${bSmem} → <b>${c.bSM} blk/SM</b>`],
+    ["Warps / SM (per quad)", `${c.bSM * c.warps} (${(c.bSM * c.warps / 4).toFixed(1)} / quad)`],
+    ["Grid blocks &amp; waves", `${blocks.toLocaleString()} blks (${waves.toFixed(2)} waves)`],
+    ["FMAs / global load", `${reuse.toFixed(1)}`],
+    ["SMEM scalar reads / FMA", `${smemRds.toFixed(3)} (${c.fam==='k6'?(smemRds/4).toFixed(3)+' float4':'warp-tiled'})`]
+  ];
+  $("metricsCard").innerHTML = rows.map(([k, v]) => `<div><span>${k}</span><span>${v}</span></div>`).join("");
+}
+
+function renderTrace(c, tr) {
+  let html = `Element <b>C[${tr.r}][${tr.col}]</b> (at M = ${c.M.toLocaleString()}, N = 12,288)<br>`;
+  html += `blockIdx = (${tr.col}//${c.BN}, ${tr.r}//${c.BM}) = <b>(${tr.bx}, ${tr.by})</b><br>`;
+  html += `tile-local (rb, cb) = (${tr.r}%${c.BM}, ${tr.col}%${c.BN}) = <b>(${tr.rb}, ${tr.cb})</b><br>`;
+  if (c.fam === "k6") {
+    html += `tid = (${tr.rb}//${c.TM})×${c.BN/c.TN} + (${tr.cb}//${c.TN}) = <b>${tr.tid}</b><br>`;
+    html += `warp = ${tr.tid}//32 = <b>${tr.warp}</b> · lane = ${tr.tid}%32 = <b>${tr.lane}</b><br>`;
+    html += `sum = <span class="hl">acc[${tr.ai}][${tr.aj}]</span>`;
+  } else {
+    html += `warp = (${tr.wr}, ${tr.wc}) → <b>W${tr.warp}</b> · warp-local (${tr.rw}, ${tr.cw})<br>`;
+    html += `sub-tile (wm, wn) = <b>(${tr.wm}, ${tr.wn})</b> · sub-local (${tr.rs}, ${tr.cs})<br>`;
+    html += `lane = ${tr.pr}×${c.WSUBN/c.TN} + ${tr.pc} = <b>${tr.lane}</b> · tid = <b>${tr.tid}</b><br>`;
+    html += `sum = <span class="hl">acc[${tr.ai}][${tr.aj}]</span> (wm×${c.TM}+${tr.rs%c.TM}, wn×${c.TN}+${tr.cs%c.TN})`;
+  }
+  $("traceBox").innerHTML = html;
+}
+
+function renderCode(c) {
+  $("codeFile").textContent = c.codeFile;
+  $("codeBox").innerHTML = c.code.map(l =>
+    `<span class="ln${l.p === phase ? ' hot' : ''}">${l.t.replace(/&/g,"&amp;").replace(/</g,"&lt;")}</span>`
+  ).join("");
+}
+
+function stopPlay() {
+  if (playTimer) { clearInterval(playTimer); playTimer = null; $("play").textContent = "▶ play"; }
+}
+
+// Event bindings
+document.querySelectorAll(".phase-group button").forEach(b => {
+  b.onclick = () => { phase = b.dataset.ph; renderAll(); };
+});
+$("kStep").oninput = e => { kStep = Number(e.target.value); phase = "compute"; renderAll(); };
+$("warpSel").oninput = e => { selWarp = Number(e.target.value); renderAll(); };
+$("laneSel").oninput = e => { selLane = Number(e.target.value); renderAll(); };
+$("showAllW").onchange = e => { showAllW = e.target.checked; renderAll(); };
+$("prev").onclick = () => { kStep = (kStep + 31) % 32; $("kStep").value = kStep; phase = "compute"; renderAll(); };
+$("next").onclick = () => { kStep = (kStep + 1) % 32; $("kStep").value = kStep; phase = "compute"; renderAll(); };
+$("play").onclick = () => {
+  if (playTimer) { stopPlay(); return; }
+  phase = "compute";
+  $("play").textContent = "⏸ pause";
+  playTimer = setInterval(() => {
+    kStep = (kStep + 1) % 32; $("kStep").value = kStep; renderAll();
+  }, 320);
+};
+$("jumpElem").onclick = () => {
+  const c = CHAMPS[curIdx];
+  elemR = Math.max(0, Math.min(c.M - 1, Number($("rowIn").value) || 0));
+  elemC = Math.max(0, Math.min(c.N - 1, Number($("colIn").value) || 0));
+  $("rowIn").value = elemR; $("colIn").value = elemC;
+  const tr = traceElement(c, elemR, elemC);
+  selWarp = tr.warp; selLane = tr.lane;
+  $("warpSel").value = selWarp; $("laneSel").value = selLane;
+  renderAll();
+};
+document.querySelectorAll("#smShapePills .pill").forEach(p => {
+  p.onclick = () => { smViewM = Number(p.dataset.m); renderAll(); };
+});
+$("cvBlock").onclick = e => {
+  const c = CHAMPS[curIdx], g = $("cvBlock")._geom;
+  if (!g) return;
+  const rect = $("cvBlock").getBoundingClientRect();
+  const mx = (e.clientX - rect.left) * ($("cvBlock").width / rect.width);
+  const my = (e.clientY - rect.top) * ($("cvBlock").height / rect.height);
+  const cb = Math.floor((mx - g.ox) / g.scale);
+  const rb = Math.floor((my - g.oy) / g.scale);
+  if (rb < 0 || rb >= g.BM || cb < 0 || cb >= g.BN) return;
+  const tr0 = traceElement(c, elemR, elemC);
+  elemR = tr0.by * c.BM + rb;
+  elemC = tr0.bx * c.BN + cb;
+  $("rowIn").value = elemR; $("colIn").value = elemC;
+  const tr = traceElement(c, elemR, elemC);
+  selWarp = tr.warp; selLane = tr.lane;
+  $("warpSel").value = selWarp; $("laneSel").value = selLane;
+  renderAll();
+};
+
+selectTab(1);
+</script>
+</body>
+</html>
