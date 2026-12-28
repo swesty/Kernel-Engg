@@ -3,7 +3,7 @@
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta charset="utf-8">
-<title>GEMM kernels 1–7 + Tensor Cores — thread view + memory view</title>
+<title>GEMM kernels 1–7 + Tensor Cores + book kernels 6–7 — thread view + memory view</title>
 <style>
   :root{
     --bg:#0f1115; --panel:#171a21; --ink:#e6e8ee; --dim:#8a91a3; --line:#2a2f3a;
@@ -62,7 +62,7 @@
 <body><nav aria-label="Kernel tools" style="padding:10px 20px;border-bottom:1px solid #2a2f3a;font:13px system-ui"><a href="/kernels/" style="color:#7dd3fc;text-decoration:none">← Kernel tools</a></nav>
 <header>
   <h1>GEMM kernels 1–7 + Tensor Cores · thread view + memory view</h1>
-  <div class="sub">Lecture 8 / Week 2-4 (kernels 1–4), Lecture 10 (matmul-05/06/07), Lecture 12 (tc-01/tc-02). Row-major matrices; one <b>block</b> and one <b>warp</b> at a time. In global-memory panels a thin gridline marks a <b>32-byte sector</b> (8 floats, or 16 halves). Each tab states its own problem size.</div>
+  <div class="sub">Lecture 8 / Week 2-4 (kernels 1–4), Lecture 10 (matmul-05/06/07), Lecture 12 (tc-01/tc-02), the course book's kernel 4 (matmul_1d) with a TM selector, and the book's kernels 6 and 7 with the book's sizes (shared memory drawn as 32 banks). Row-major matrices; one <b>block</b> and one <b>warp</b> at a time. In global-memory panels a thin gridline marks a <b>32-byte sector</b> (8 floats, or 16 halves). Each tab states its own problem size.</div>
 </header>
 <div class="tabs" id="tabs"></div>
 <main>
@@ -74,6 +74,7 @@
     <label>step <input type="range" id="step" min="0" value="0"><span class="val" id="stepv"></span></label>
     <label id="tileWrap"><span id="tileName">tile t</span> <input type="range" id="tile" min="0" value="0"><span class="val" id="tilev"></span></label>
     <label id="cfgWrap">config <select id="cfg"></select></label>
+    <label id="tmWrap">TM <select id="tmSel"></select></label>
     <label id="bxWrap">blockIdx.x <input type="range" id="bx" min="0" value="0" style="width:110px"><span class="val" id="bxv"></span></label>
     <label id="byWrap">blockIdx.y <input type="range" id="by" min="0" value="0" style="width:110px"><span class="val" id="byv"></span></label>
     <label>warp <input type="range" id="warp" min="0" value="0"><span class="val" id="warpv"></span></label>
@@ -124,6 +125,9 @@
       <tr><td>5 · 2D block tiling, 4×4 patches</td><td>8 rows × 64 cols (two rows of 16 patches)</td><td class="n">(16 + 16) once per 16 k-steps = 2, for 512 outputs</td><td class="n">8 / 16 = 0.5</td><td class="n">—</td><td>compute reads: 2-way bank conflicts on tileA and tileB</td></tr>
       <tr><td>6 · warp tiling + transposed A</td><td>16 × 32 region (4 rows of 8 patches)</td><td class="n">(16 + 16 distinct) per 16 k-steps = 2, for 512 outputs</td><td class="n">8 / 16 = 0.5</td><td class="n">—</td><td>compute reads conflict-free; the grouped tileA and tileB stores are 4-way (bank model)</td></tr>
       <tr><td>7 · kernel factory, 11 configs</td><td>WM × WN, chosen per config</td><td class="n">depends on config</td><td class="n">(TM+TN)/(TM·TN): 0.5, 0.375 or 0.25</td><td class="n">—</td><td>same algorithm as 6; the host searches tile shapes</td></tr>
+      <tr class="grp"><td colspan="6">Book ch. 5 · M = N = K = 1024, fp32, the book's sizes (a2.py's defaults) · not run on a GPU for this page</td></tr>
+      <tr><td>6 · float4, split columns, 128×128, BK 8, 8 rows × (2 × 4) cols</td><td>16 rows × 128 cols (two rows of 16 threads)</td><td class="n">(16 + 16) per 8 k-steps = 4, for 2,048 outputs</td><td class="n">16 / 64 = 0.25</td><td class="n">—</td><td>A's 4-byte stores into the turned As: 2 lanes per bank; 16-byte reads of B: 2 words per bank on all 32 (Fig 5.20 lower panel, 4 passes measured; solid 8×8 patches measured 8)</td></tr>
+      <tr><td>book 7 · warp tiles, 64×64, WNITER 4, 8×4 patches</td><td>a 64×64 warp tile: 4 sub-tiles of 64×16</td><td class="n">(64 + 64) per 16 k-steps = 8, for 4,096 outputs</td><td class="n">24 / 128 = 0.1875</td><td class="n">—</td><td>16-byte reads of B: 1 word per bank; A's stores now 4 lanes per bank (BK = 16)</td></tr>
       <tr class="grp"><td colspan="6">Lecture 12 · fp16 in, fp32 accumulate · WMMA 16×16×16 · not run on a GPU for this page</td></tr>
       <tr><td>TC-01 · one warp, one tile</td><td>the whole 16×16 C (collectively)</td><td class="n">16 + 16 once, for 256 outputs</td><td class="n">no shared memory</td><td class="n">—</td><td>B declared col_major; a fragment's lane mapping is unspecified</td></tr>
       <tr><td>TC-02 · padded any-size</td><td>one 16×16 C tile per warp, 4 warps per block</td><td class="n">(16 + 16) per 16 k-steps = 2, for 256 outputs</td><td class="n">no shared memory</td><td class="n">—</td><td>K padded to 1008; the 4 warps each fetch the same B tile separately</td></tr>
@@ -324,6 +328,112 @@ const kernel4 = {
   }
 };
 
+/* ---------- Book kernel 4 (matmul_1d): one thread owns TM rows of one column ----------
+   The course book's listing with BM = BN = BK = 32, n = 1024. TM = 32 is the listing as printed (one warp);
+   the selector sweeps TM over the book's own values. Mapping: col = tid % BN, row0 = tid / BN * TM. */
+const BOOK_TM = [32, 16, 8, 4, 2, 1];
+const BOOK_US = {1: 295.1, 2: 192.1, 4: 136.6, 8: 126.0, 16: 132.1, 32: 182.7}; // lecture's measured times, H100, n = 1024
+function book1d(TM){
+  const BM = 32, BN = 32, BK = 32, n = 1024, NT = BM * BN / TM, NW = NT / 32, PASSES = BM * BK / NT;
+  const fdiv = (a, b) => Math.floor(a / b);
+  const code = [
+    '#define BM 32  // tile rows      #define BN 32  // tile cols',
+    '#define BK 32  // chunk: 32 steps of k at a time',
+    `#define TM ${TM}${TM < 10 ? ' ' : ''}  // elements a thread owns${TM === 32 ? '   (as printed)' : ''}`,
+    `#define NT (BM * BN / TM)            // threads per block: ${NT}`,
+    '__shared__ float As[BM * BK];  __shared__ float Bs[BK * BN];',
+    'const int col  = threadIdx.x % BN;        // the column of the tile this thread owns',
+    'const int row0 = threadIdx.x / BN * TM;   // first of its TM rows',
+    'A += blockIdx.y*BM*n;  B += blockIdx.x*BN;  C += blockIdx.y*BM*n + blockIdx.x*BN;',
+    'float acc[TM];  for (t = 0; t < TM; ++t) acc[t] = 0.0f;   // TM sums in registers',
+    'for (int k0 = 0; k0 < n; k0 += BK) {',
+    '  for (int i = threadIdx.x; i < BM*BK; i += NT) As[i] = A[(i/BK)*n + k0 + i%BK];',
+    '  for (int i = threadIdx.x; i < BK*BN; i += NT) Bs[i] = B[(k0 + i/BN)*n + i%BN];',
+    '  __syncthreads();',
+    '  for (int k = 0; k < BK; ++k) {',
+    '    const float b = Bs[k*BN + col];             // 1 read of B ...',
+    '    for (int t = 0; t < TM; ++t)',
+    '      acc[t] += As[(row0 + t)*BK + k] * b;      // ... used by TM multiply-adds',
+    '  }',
+    '  __syncthreads();',
+    '}',
+    'for (int t = 0; t < TM; ++t) C[(row0 + t)*n + col] = acc[t];'];
+  const steps = [...range(PASSES).map(j => ({label:`load As, pass ${j}`, line:10, la:j})),
+                 ...range(PASSES).map(j => ({label:`load Bs, pass ${j}`, line:11, lb:j})),
+                 {label:'__syncthreads()', line:12, sync:true},
+                 ...range(BK).map(k => ({label:`phase 2: k = ${k}`, line:[13,14,15,16], dk:k})),
+                 {label:'__syncthreads()', line:18, sync:true, post:true},
+                 {label:'store C (after the last chunk)', line:20, store:true}];
+  const slot = (tid, j) => { const i = tid + NT * j; return {i, r: fdiv(i, 32), c: i % 32}; };
+  const rowsOf = w => TM === 32 ? 'all 32 rows' : `rows ${w*TM}–${w*TM+TM-1}`;
+  return {
+    name: 'book kernel 4 · matmul_1d', id: 'book1d', TM, numWarps: NW, tiled: true, code, steps,
+    prob: {M: n, N: n, K: n}, BK, numTiles: n / BK,
+    meta: `n = 1024, fp32 · BM = BN = BK = 32 · <b>TM = ${TM}</b>${TM === 32 ? ' (the listing as printed)' : ''} · NT = 32·32/${TM} = <b>${NT} threads (${NW} warp${NW > 1 ? 's' : ''})</b> · ${PASSES} load pass${PASSES > 1 ? 'es' : ''} per matrix per chunk · ${TM} accumulators per thread · shared reads per FMA = (1 + ${TM}) / ${TM} = ${((1+TM)/TM).toFixed(3)} · lecture's H100 time: ${BOOK_US[TM]} µs`,
+    blurb: `The book's kernel 4. Every thread owns <b>TM elements of one column</b> of the 32×32 tile: <code>col = tid % 32</code>, <code>row0 = tid / 32 · TM</code>. Because BN = 32, <code>tid / 32</code> is the <b>warp index</b>, so warp w owns ${TM === 32 ? '<b>the whole tile</b>' : `<b>rows w·${TM} … w·${TM}+${TM-1}</b>`} and lane l owns column l. At each k the thread reads <code>Bs[k][col]</code> <b>once</b> into <code>b</code> and multiplies it by ${TM === 1 ? '<code>As[row0][k]</code>' : `<code>As[row0 … row0+${TM-1}][k]</code>`}: ${1+TM} shared reads for ${TM} FMAs, into ${TM} independent sums (instruction-level parallelism). The copy loops are the same strided pattern for any TM: on pass j, warp w copies tile row <code>w + ${NW}·j</code>, 32 consecutive floats. Change <b>TM</b> to see ownership, warps, passes and registers move together; TM = 1 is kernel 3's thread layout.`,
+    geo: {C:{rows:32, cols:32}, A:{rows:32, cols:32}, B:{rows:32, cols:32}, tA:{rows:32, cols:32}, tB:{rows:32, cols:32}},
+    owner: (r, c) => fdiv(r, TM),
+    window: t => ({A:{r0:0, c0:t*BK}, B:{r0:t*BK, c0:0}}),
+    oob: {A: () => false, B: () => false},
+    capA: 'Rows = the block\'s 32 rows of A; columns = this chunk\'s 32 values of k. Rows are 4,096 bytes apart.',
+    capB: 'Rows = this chunk\'s 32 values of k; columns = the block\'s 32 columns of B.',
+    capC: `Tint = owning warp${NW > 1 ? `: ${NW} bands of ${TM} rows` : ': one warp owns every cell'}. Lane l owns column l, ${TM} cell${TM > 1 ? 's' : ''} tall.`,
+    capTA: 'As[BM·BK] = 32×32 floats, row after row (As[r·32 + c]); bank = c. Phase-2 reads As[(row0+t)·32 + k]: one address for the whole warp, a broadcast.',
+    capTB: 'Bs[BK·BN] = 32×32 floats, row after row; bank = column. Phase-2 reads row k across 32 lanes: 32 banks, one wavefront.',
+    frame(st, w, t){
+      const m = [], off = t * BK;
+      for (const lane of range(32)){
+        const tid = 32*w + lane, col = tid % BN, r0 = fdiv(tid, BN) * TM;
+        const own = s => { for (let q = 0; q < TM; q++) m.push({p:'C', r:r0+q, c:col, s, lane, ins: s === 'st' ? 'stC'+q : null}); };
+        if (st.la !== undefined || st.lb !== undefined){
+          const isA = st.la !== undefined, j = isA ? st.la : st.lb;
+          const done = (p, cnt) => { for (let jj = 0; jj < cnt; jj++){ const x = slot(tid, jj); m.push({p, r:x.r, c:x.c, s:'done'}); } };
+          if (isA) done('tA', j); else { done('tA', PASSES); done('tB', j); }
+          const x = slot(tid, j);
+          if (isA) m.push({p:'A', r:x.r, c:off + x.c, s:'ld', lane, ins:'ldA'});
+          else     m.push({p:'B', r:off + x.r, c:x.c, s:'ld', lane, ins:'ldB'});
+          m.push({p: isA ? 'tA' : 'tB', r:x.r, c:x.c, s:'ld', lane, ins: isA ? 'stA' : 'stB'});
+          own('acc');
+        } else if (st.dk !== undefined){
+          m.push({p:'tB', r:st.dk, c:col, s:'ld', lane, ins:'rdB'});
+          for (let q = 0; q < TM; q++) m.push({p:'tA', r:r0+q, c:st.dk, s:'ld', lane, ins:'rdA'+q});
+          own('acc');
+        } else own(st.store ? 'st' : 'acc');
+      }
+      return {marks:m, fma: st.dk !== undefined ? 32*TM : 0, smemReads: st.dk !== undefined ? 1 + TM : 0, fmaPerThread: TM};
+    },
+    inspect(st, w, lane, t){
+      const tid = 32*w + lane, col = tid % BN, r0 = fdiv(tid, BN) * TM, off = t * BK;
+      let s = `<code>threadIdx.x = ${tid}</code> (warp ${w}, lane ${lane}) → <code>col = ${tid} % 32 = ${col}</code>, <code>row0 = ${tid} / 32 · ${TM} = ${r0}</code><br>owns C rows ${r0}${TM > 1 ? `–${r0+TM-1}` : ''}, column ${col} (${TM} accumulator${TM > 1 ? 's' : ''})<br>`;
+      if (st.la !== undefined || st.lb !== undefined){
+        const isA = st.la !== undefined, j = isA ? st.la : st.lb, x = slot(tid, j);
+        s += `pass ${j}: <code>i = ${tid} + ${NT}·${j} = ${x.i}</code> → tile cell (${x.i} / 32, ${x.i} % 32) = (${x.r}, ${x.c})<br>`;
+        s += isA ? `copies <code>A[${x.r}][${off + x.c}]</code> → <code>As[${x.i}]</code>` : `copies <code>B[${off + x.r}][${x.c}]</code> → <code>Bs[${x.i}]</code>`;
+        if (PASSES > 1) s += `<br>its ${PASSES} passes cover tile rows ${range(PASSES).map(jj => slot(tid, jj).r).join(', ')}`;
+      } else if (st.dk !== undefined){
+        s += `k = ${off + st.dk}: <code>b = Bs[${st.dk}·32 + ${col}] = Bs[${st.dk*32 + col}]</code>, then ${TM} FMA${TM > 1 ? 's' : ''} with <code>As[(${r0}${TM > 1 ? `…${r0+TM-1}` : ''})·32 + ${st.dk}]</code>`;
+      } else if (st.store) s += `writes <code>C[${r0}${TM > 1 ? `…${r0+TM-1}` : ''}][${col}]</code> (${TM} store${TM > 1 ? 's' : ''}; each one is a full row segment across the warp, 4 sectors)`;
+      else s += 'waiting at the barrier';
+      return s;
+    },
+    regs(st, t){
+      const kd = kDone(this, st, t), live = st.dk !== undefined, acc = st.store ? 'st' : live ? 'acc' : 'hold';
+      return {
+        names: ['b', ...range(TM).map(q => `acc[${q}]`)],
+        styles: [live ? 'ld' : 'idle', ...range(TM).map(() => acc)],
+        values: [live ? 3 : null, ...range(TM).map(() => 6*kd)],
+        cap: `1 + ${TM} = ${1+TM} registers per lane from the source (the compiler adds indices). <code>b</code> is loaded once per k and reused by ${TM} FMA${TM > 1 ? 's' : ''}, one into each accumulator. A = 2 and B = 3, so every FMA adds 6; the final value is 6 · 1024 = 6,144.`
+      };
+    },
+    note(st){
+      if (st.la !== undefined || st.lb !== undefined) return `${NT} threads × ${PASSES} pass${PASSES > 1 ? 'es' : ''} = 1,024 tile cells. On pass j, warp w copies tile row w + ${NW}·j: 32 consecutive floats, 4 sectors, fully used.`;
+      if (st.dk !== undefined) return `Per lane: 1 Bs read (row k, conflict-free across the warp) + ${TM} As read${TM > 1 ? 's' : ''} (each a broadcast: every lane in the warp has the same row0) = ${1+TM} reads for ${TM} FMA${TM > 1 ? 's' : ''}.` + (TM === 1 ? ' With TM = 1 this is kernel 3 again: 2 reads per FMA.' : '');
+      if (st.store) return `${TM} store instruction${TM > 1 ? 's' : ''} per lane; each writes one row segment of 32 neighbouring floats across the warp, 4 sectors.`;
+      return '';
+    }
+  };
+}
+
 /* ---------- Kernels 5–7 (Lecture 10): 2D patches, warp tiling, factory ----------
    cfg = (BM, BN, BK, WM, WN, TM, TN). id 5: flat tid→patch map, tileA [BM,BK], scalar strided loads.
    id 6/7: warp → WM×WN region → lane patch, tileA stored TRANSPOSED [BK,BM], loads in groups of 4 floats. */
@@ -502,6 +612,210 @@ function warpTiled(cfg, id){
   };
 }
 
+/* ---------- Book ch. 5: kernels 6 and 7 with the book's sizes (also a2.py's defaults) ----------
+   CUDA C, M = N = K = 1024. Shared memory is drawn in "bank view": word address a sits at row a / 32, column a mod 32,
+   so the column IS the bank (book Fig 5.20). Marks with v16 are 16-byte accesses, whose bank rules NVIDIA does not publish. */
+function bookTiled(id){
+  const k7 = id === 7, fdiv = (a, b) => Math.floor(a / b);
+  const BM = 128, BN = 128, BK = k7 ? 16 : 8, TM = 8, TN = k7 ? 4 : 8, WM = 64, WN = 64, WNITER = 4;
+  const WMITER = k7 ? (WM * WN) / (32 * TM * TN * WNITER) : 1, WSUBM = WM / WMITER, WSUBN = WN / WNITER;
+  const NT = k7 ? 32 * (BM / WM) * (BN / WN) : (BM / TM) * (BN / TN), NW = NT / 32, KK = 1024;
+  const AR = TM * WMITER, BR = TN * (k7 ? WNITER : 1);            // a[] and b[] registers per lane
+  const PW = k7 ? TN : 4, GAP = BN / 2;                            // k6: each lane's 8 columns = two groups of 4, 64 apart
+  const patches = tid => {
+    if (!k7){ const ppr = BN / TN, r = fdiv(tid, ppr) * TM, c = (tid % ppr) * 4;
+      return [{r, c, ai: 0, aj: 0, g: 0}, {r, c: c + GAP, ai: 0, aj: 4, g: 1}]; }
+    const w = fdiv(tid, 32), l = tid % 32, wrow = fdiv(w, BN / WN) * WM, wcol = (w % (BN / WN)) * WN;
+    const lrow = fdiv(l, WSUBN / TN) * TM, lcol = (l % (WSUBN / TN)) * TN, out = [];
+    for (let wm = 0; wm < WMITER; wm++) for (let wn = 0; wn < WNITER; wn++)
+      out.push({r: wrow + wm * WSUBM + lrow, c: wcol + wn * WSUBN + lcol, ai: wm * TM, aj: wn * TN, wm, wn, wrow, wcol, lrow, lcol});
+    return out;
+  };
+  const ownerGrid = range(BM).map(() => new Array(BN).fill(0));
+  for (let tid = 0; tid < NT; tid++) for (const P of patches(tid))
+    for (let i = 0; i < TM; i++) for (let j = 0; j < PW; j++) ownerGrid[P.r + i][P.c + j] = fdiv(tid, 32);
+  const GA = BM * BK / 4, GB = BK * BN / 4, PA = GA / NT, PB = GB / NT;
+  const grpA = (tid, j) => { const i = tid + NT * j; return {i, r: fdiv(i, BK / 4), c: (i % (BK / 4)) * 4}; };
+  const grpB = (tid, j) => { const i = tid + NT * j; return {i, r: fdiv(i, BN / 4), c: (i % (BN / 4)) * 4}; };
+  const aWord = (m, k) => k * BM + m, bWord = (k, n) => k * BN + n;   // As turned, Bs row after row
+  const bv = a => [fdiv(a, 32), a % 32];                               // bank view: [row, bank]
+  const XYZW = 'xyzw';
+  const code = k7 ? [
+    'warp = tid / 32; lane = tid % 32;',
+    'wrow = (warp / (BN/WN)) * WM;  wcol = (warp % (BN/WN)) * WN;',
+    'lrow = (lane / (WSUBN/TN)) * TM;  lcol = (lane % (WSUBN/TN)) * TN;',
+    'for (k0 = 0; k0 < K; k0 += BK) {',
+    '  for (i = tid; i < BM*BK/4; i += NT) {        // A: 4 passes',
+    '    r = i / (BK/4);  c = (i % (BK/4)) * 4;',
+    '    float4 v = A[r*K + k0 + c];                 // one 16-byte load',
+    '    As[(c+0)*BM + r] = v.x;                     // four 4-byte stores,',
+    '    As[(c+1)*BM + r] = v.y;                     // down a column of the',
+    '    As[(c+2)*BM + r] = v.z;                     // turned chunk',
+    '    As[(c+3)*BM + r] = v.w; }',
+    '  for (i = tid; i < BK*BN/4; i += NT) {        // B: 4 passes',
+    '    r = i / (BN/4);  c = (i % (BN/4)) * 4;',
+    '    *(float4*)&Bs[r*BN + c] = *(float4*)&B[(k0+r)*N + c]; }',
+    '  __syncthreads();',
+    '  for (k = 0; k < BK; ++k) {',
+    '    a[wm*TM + 0..7] = As[k*BM + wrow + wm*WSUBM + lrow + 0..7];  // 2 × 16 B',
+    '    b[wn*TN + 0..3] = Bs[k*BN + wcol + wn*WSUBN + lcol + 0..3];  // 4 × 16 B',
+    '    acc[i][j] += a[i] * b[j];                   // 8 × 16 = 128 FMAs',
+    '  }',
+    '  __syncthreads(); }',
+    'C[wrow+wm*WSUBM+lrow+i][wcol+wn*WSUBN+lcol+j..+3] = acc[wm*TM+i][wn*TN+j..+3];'] : [
+    'trow = (tid / (BN/TN)) * TM;                    // 8 × (tid / 16)',
+    'tcol = (tid % (BN/TN)) * 4;                     // 4 × (tid mod 16); 2nd group at tcol + BN/2',
+    'for (k0 = 0; k0 < K; k0 += BK) {',
+    '  for (i = tid; i < BM*BK/4; i += NT) {        // A: 1 pass',
+    '    r = i / (BK/4);  c = (i % (BK/4)) * 4;',
+    '    float4 v = A[r*K + k0 + c];                 // one 16-byte load',
+    '    As[(c+0)*BM + r] = v.x;                     // four 4-byte stores,',
+    '    As[(c+1)*BM + r] = v.y;                     // down a column of the',
+    '    As[(c+2)*BM + r] = v.z;                     // turned chunk',
+    '    As[(c+3)*BM + r] = v.w; }',
+    '  for (i = tid; i < BK*BN/4; i += NT) {        // B: 1 pass',
+    '    r = i / (BN/4);  c = (i % (BN/4)) * 4;',
+    '    *(float4*)&Bs[r*BN + c] = *(float4*)&B[(k0+r)*N + c]; }',
+    '  __syncthreads();',
+    '  for (k = 0; k < BK; ++k) {',
+    '    a[0..7] = As[k*BM + trow + 0..7];           // 2 × 16-byte reads',
+    '    b[g*4 + 0..3] = Bs[k*BN + tcol + g*(BN/2) + 0..3];  // g = 0, 1: 2 × 16 B',
+    '    acc[i][j] += a[i] * b[j];                   // 64 FMAs',
+    '  }',
+    '  __syncthreads(); }',
+    'C[trow+i][tcol + g*(BN/2) + 0..3] = acc[i][g*4 + 0..3];   // 16-byte stores'];
+  const L = k7 ? {la:[4,5,6], sa:[7,8,9,10], lb:[11,12,13], sync:14, dk:[15,16,17,18], post:20, store:21}
+               : {la:[3,4,5], sa:[6,7,8,9], lb:[10,11,12], sync:13, dk:[14,15,16,17], post:19, store:20};
+  const steps = [];
+  for (let j = 0; j < PA; j++){
+    steps.push({label: `A pass ${j}: one 16-byte load from global`, line: L.la, la: j, sub: -1});
+    for (let s = 0; s < 4; s++) steps.push({label: `A pass ${j}: store v.${XYZW[s]} into the turned As`, line: [L.sa[s]], la: j, sub: s});
+  }
+  for (let j = 0; j < PB; j++) steps.push({label: `B pass ${j}: 16-byte load, 16-byte store`, line: L.lb, lb: j});
+  steps.push({label: 'sync', line: L.sync, sync: true});
+  for (let k = 0; k < BK; k++) steps.push({label: `phase 2: k = ${k}`, line: L.dk, dk: k});
+  steps.push({label: 'sync', line: L.post, sync: true, post: true}, {label: 'store C (after last chunk)', line: L.store, store: true});
+
+  const blurb = k7
+    ? 'The book\'s <b>kernel 7</b>, Boehm\'s warp-tiled kernel, with the book\'s sizes (a2.py\'s default k7): a <b>128×128</b> block tile, chunks of <b>BK = 16</b>, <b>128 threads</b>. The tile splits into four <b>64×64 warp tiles</b>, numbered across then down; each warp tile into <b>WNITER = 4 sub-tiles of 64×16</b> (WMITER = 1); each sub-tile into the warp\'s <b>32 patches of 8×4</b>, lanes numbered across then down. A lane owns one patch in every sub-tile: <b>4 patches, 16 columns apart</b>, 128 sums. That split is what fixes the reads of B: each 16-byte read stays inside one sub-tile, so the warp asks for 4 neighbouring pieces and no bank holds two different words. The cost moved to the copy: with BK = 16, <b>4 lanes share a row of A</b>, and their 4-byte stores into the turned As all land on one bank.'
+    : '<b>Kernel 6</b> with the book\'s sizes: a <b>128×128</b> block tile, chunks of <b>BK = 8</b>, <b>256 threads</b>, 64 sums per thread. Each thread owns 8 rows (<code>trow = 8·(tid / 16)</code>) and <b>two groups of 4 columns, 64 apart</b> (<code>tcol = 4·(tid mod 16)</code> and <code>tcol + 64</code>), so warp w covers C rows 16w…16w+15 across all 128 columns. This is the layout of book Fig 5.20\'s lower panel. The book\'s listing gives each thread one solid 8×8 patch at <code>8·(tid mod 16)</code>; there the first 16-byte read of B puts 4 different words on each of 16 banks, measured at 8 passes. Here the first read asks for words 0–63, every bank used, 2 words each: measured 4 passes. Every move is 16 bytes except one: A arrives as a float4 and is written <b>one word at a time down a column</b> of the turned As. Step through the four stores: the <b>2 lanes that share a row of A</b> write words 128 apart, the same bank.';
+  const meta = `M = N = K = 1024, fp32 (the book's n) · BM ${BM}, BN ${BN}, BK ${BK}` + (k7 ? `, WM ${WM}, WN ${WN}, WNITER ${WNITER} → WMITER ${WMITER}, WSUBM ${WSUBM}, WSUBN ${WSUBN}` : '') +
+    `, TM ${TM}, TN ${TN} · NT = ${NT} threads (${NW} warps) · shared (BM+BN)·BK·4 = ${((BM + BN) * BK * 4).toLocaleString()} B · ${AR*BR} sums + ${AR + BR} operands per lane · ${KK / BK} chunks · block (0, 0) shown`;
+  const lineC = (g, x1, y1, x2, y2, style, w, dash) => { g.strokeStyle = style; g.lineWidth = w; g.setLineDash(dash || []); g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.setLineDash([]); };
+  const grid = (g, rows, cols, every, horiz, style, w, dash) => {
+    const n = horiz ? rows : cols;
+    for (let q = every; q < n; q += every) horiz ? lineC(g, 0, q*CS - .5, cols*CS, q*CS - .5, style, w, dash) : lineC(g, q*CS - .5, 0, q*CS - .5, rows*CS, style, w, dash);
+  };
+  return {
+    name: k7 ? 'book kernel 7 · warp tiles' : 'kernel 6 · float4, split columns', id: 'book' + id, numWarps: NW, tiled: true, code, steps,
+    prob: {M: KK, N: KK, K: KK}, BK, numTiles: KK / BK, blurb, meta,
+    cs: {C: 3, A: 3, B: 3, tA: 7, tB: 7},
+    geo: {C: {rows: BM, cols: BN}, A: {rows: BM, cols: BK}, B: {rows: BK, cols: BN}, tA: {rows: BK * BM / 32, cols: 32}, tB: {rows: BK * BN / 32, cols: 32}},
+    hTA: `As — shared memory, bank view: 32 banks × ${BK * BM / 32} rows`, hTB: `Bs — shared memory, bank view: 32 banks × ${BK * BN / 32} rows`,
+    owner: (r, c) => ownerGrid[r][c],
+    window: t => ({A: {r0: 0, c0: t * BK}, B: {r0: t * BK, c0: 0}}),
+    oob: {A: () => false, B: () => false},
+    capA: `Rows = block rows 0–${BM - 1}; columns = this chunk's k range (${BK} wide). One float4 = 4 neighbours in one row.`,
+    capB: `Rows = this chunk's k range; columns = block columns 0–${BN - 1}. One float4 = 4 neighbours in one row.`,
+    capC: k7 ? 'Tint = owning warp. Solid lines: the four 64×64 warp tiles. Dashed: the 64×16 sub-tiles. Faint: the 8×4 patches. The selected lane owns the 4 outlined patches, one in each sub-tile of its warp tile.'
+             : 'Tint = owning warp: 8 strips of 16 rows. Faint lines: 8×4 column groups; dashed: the two halves 64 columns apart; bright lines: warp strips. The selected lane\'s two groups are outlined.',
+    capTA: `Word address a = k·${BM} + m holds A[m][k]; it is drawn at row a ÷ 32, column a mod 32, and the column is its bank. Each k takes ${BM / 32} rows here (m = 0–31, 32–63, 64–95, 96–127), so A[m][k] is always in bank m mod 32.`,
+    capTB: `Word address a = k·${BN} + n holds B[k][n]; row a ÷ 32, column = bank = n mod 32. Each k takes ${BN / 32} rows, so columns n, n+32, n+64, n+96 share a bank. Faint lines mark 16-byte pieces.`,
+    overlay: {
+      C: (g, rows, cols) => {
+        if (k7){
+          grid(g, rows, cols, TM, true, 'rgba(255,255,255,.10)', 1); grid(g, rows, cols, TN, false, 'rgba(255,255,255,.10)', 1);
+          grid(g, rows, cols, WSUBN, false, 'rgba(255,255,255,.45)', 1, [3, 3]);
+          grid(g, rows, cols, WM, true, 'rgba(255,255,255,.8)', 1.5); grid(g, rows, cols, WN, false, 'rgba(255,255,255,.8)', 1.5);
+        } else {
+          grid(g, rows, cols, TM, true, 'rgba(255,255,255,.12)', 1); grid(g, rows, cols, PW, false, 'rgba(255,255,255,.12)', 1);
+          grid(g, rows, cols, GAP, false, 'rgba(255,255,255,.45)', 1, [3, 3]);
+          grid(g, rows, cols, 16, true, 'rgba(255,255,255,.7)', 1.5);
+        }
+      },
+      tA: (g, rows, cols) => { grid(g, rows, cols, BM / 32, true, 'rgba(255,255,255,.35)', 1); },
+      tB: (g, rows, cols) => { grid(g, rows, cols, 4, false, 'rgba(255,255,255,.12)', 1); grid(g, rows, cols, BN / 32, true, 'rgba(255,255,255,.35)', 1); }
+    },
+    frame(st, w, t){
+      const m = [], off = t * BK;
+      const sm = (p, a, s, lane, ins, v16) => { const [r, c] = bv(a); m.push({p, r, c, s, lane, ins, v16}); };
+      const doneA = (tid, nPass, lastSub) => { for (let j = 0; j <= nPass; j++){ const G = grpA(tid, j);
+        const upto = j < nPass ? 4 : lastSub; for (let s = 0; s < upto; s++) sm('tA', aWord(G.r, G.c + s), 'done'); } };
+      const doneB = (tid, n) => { for (let j = 0; j < n; j++){ const G = grpB(tid, j); for (let s = 0; s < 4; s++) sm('tB', bWord(G.r, G.c + s), 'done'); } };
+      if (st.dk !== undefined){ for (let a = 0; a < BK * BM; a++) sm('tA', a, 'done'); for (let a = 0; a < BK * BN; a++) sm('tB', a, 'done'); }
+      for (const lane of range(32)){
+        const tid = 32 * w + lane, ps = patches(tid);
+        const own = s => { for (const P of ps) for (let i = 0; i < TM; i++) for (let j = 0; j < PW; j++)
+          m.push({p: 'C', r: P.r + i, c: P.c + j, s, lane, ins: s === 'st' ? `stC${P.ai + i}_${P.aj + (j & ~3)}` : null}); };
+        if (st.la !== undefined){
+          doneA(tid, st.la, Math.max(0, st.sub));
+          const G = grpA(tid, st.la);
+          for (let s = 0; s < 4; s++) m.push({p: 'A', r: G.r, c: off + G.c + s, s: st.sub < 0 ? 'ld' : 'done', lane: st.sub < 0 ? lane : undefined, ins: st.sub < 0 ? 'ldA' : null});
+          if (st.sub >= 0) sm('tA', aWord(G.r, G.c + st.sub), 'ld', lane, 'stA' + st.sub);
+          own('acc');
+        } else if (st.lb !== undefined){
+          doneA(tid, PA - 1, 4); doneB(tid, st.lb);
+          const G = grpB(tid, st.lb);
+          for (let s = 0; s < 4; s++){ m.push({p: 'B', r: off + G.r, c: G.c + s, s: 'ld', lane, ins: 'ldB'}); sm('tB', bWord(G.r, G.c + s), 'ld', lane, 'stB', true); }
+          own('acc');
+        } else if (st.dk !== undefined){
+          const k = st.dk;
+          const P0 = ps[0], aRow = wm => k7 ? P0.wrow + wm * WSUBM + P0.lrow : P0.r;
+          for (let wm = 0; wm < WMITER; wm++) for (let q = 0; q < TM; q += 4) for (let s = 0; s < 4; s++)
+            sm('tA', aWord(aRow(wm) + q + s, k), 'ld', lane, `rdA${wm}_${q}`, true);
+          for (const P of ps) for (let q = 0; q < PW; q += 4) for (let s = 0; s < 4; s++)
+            sm('tB', bWord(k, P.c + q + s), 'ld', lane, `rdB${P.aj}_${q}`, true);
+          own('acc');
+        } else own(st.store ? 'st' : 'acc');
+      }
+      return {marks: m, fma: st.dk !== undefined ? 32 * AR * BR : 0, smemReads: st.dk !== undefined ? AR + BR : 0, fmaPerThread: AR * BR};
+    },
+    inspect(st, w, lane, t){
+      const tid = 32 * w + lane, ps = patches(tid), off = t * BK, bk = a => `${a} → bank ${a % 32}`;
+      let s = `<code>tid=${tid}</code> (warp ${w}, lane ${lane})` +
+        (k7 ? ` · warp tile origin (${ps[0].wrow}, ${ps[0].wcol}) · lrow ${ps[0].lrow}, lcol ${ps[0].lcol}` : ` · trow ${ps[0].r}, tcol ${ps[0].c} (second group at ${ps[0].c} + ${GAP})`) + '<br>owns ' +
+        ps.map(P => `<code>C[${P.r}–${P.r + TM - 1}, ${P.c}–${P.c + PW - 1}]</code> in <code>acc[${P.ai}–${P.ai + TM - 1}][${P.aj}–${P.aj + PW - 1}]</code>`).join(', ') + '<br>';
+      if (st.la !== undefined){
+        const G = grpA(tid, st.la);
+        s += `pass ${st.la}: <code>i = ${G.i}</code> → row r = ${G.r}, columns c = ${G.c}–${G.c + 3} of the chunk<br>`;
+        s += st.sub < 0 ? `one 16-byte load of <code>A[${G.r}, ${off + G.c}–${off + G.c + 3}]</code>`
+          : `store v.${XYZW[st.sub]}: <code>As[(${G.c}+${st.sub})·${BM} + ${G.r}]</code> = word ${bk(aWord(G.r, G.c + st.sub))}. ` +
+            `The ${BK / 4} lanes that share row ${G.r} all write bank ${G.r % 32}.`;
+      } else if (st.lb !== undefined){
+        const G = grpB(tid, st.lb);
+        s += `pass ${st.lb}: <code>i = ${G.i}</code> → <code>B[${off + G.r}, ${G.c}–${G.c + 3}]</code> → Bs words ${bWord(G.r, G.c)}–${bWord(G.r, G.c) + 3} (banks ${G.c % 32}–${G.c % 32 + 3}), one 16-byte store`;
+      } else if (st.dk !== undefined){
+        const k = st.dk;
+        const aw = k7 ? range(WMITER).flatMap(wm => range(TM / 4).map(q => aWord(ps[0].wrow + wm * WSUBM + ps[0].lrow + 4 * q, k))) : range(TM / 4).map(q => aWord(ps[0].r + 4 * q, k));
+        const bw = ps.flatMap(P => range(PW / 4).map(q => bWord(k, P.c + 4 * q)));
+        s += `k = ${off + k}: A reads start at words ${aw.map(bk).join(', ')}<br>B reads start at words ${bw.map(bk).join(', ')}<br>then ${AR * BR} FMAs into acc`;
+      } else if (st.store) s += `writes its ${k7 ? ps.length + ' patches' : 'two groups of columns'} with ${AR * BR / 4} 16-byte stores`;
+      else s += 'waiting at the barrier';
+      return s;
+    },
+    regs(st, t){
+      const kd = kDone(this, st, t), live = st.dk !== undefined, acc = st.store ? 'st' : live ? 'acc' : 'hold';
+      return {
+        names: [...range(AR).map(i => `a[${i}]`), ...range(BR).map(j => `b[${j}]`), ...range(AR).map(i => `acc[${i}][0–${BR - 1}]`)],
+        styles: [...range(AR + BR).map(() => live ? 'ld' : 'idle'), ...range(AR).map(() => acc)],
+        values: [...range(AR).map(() => live ? 2 : null), ...range(BR).map(() => live ? 3 : null), ...range(AR).map(() => 6 * kd)],
+        cap: `${AR} values of A and ${BR} of B per lane, then ${AR}×${BR} = ${AR * BR} sums (each acc row stands for ${BR} registers): ${AR * BR + AR + BR} numbers kept per lane. a2.py's compile record reports the real register count (k6 128, k7 255 in this repo's check run).`
+      };
+    },
+    note(st){
+      if (st.la !== undefined) return st.sub < 0
+        ? 'One 16-byte load per lane: neighbouring lanes read neighbouring pieces of one row of A, so the sectors are fully used.'
+        : `One 4-byte store per lane. In the turned As, A[m][k] is word k·${BM} + m, so the ${BK / 4} lanes that share row m write ${BK / 4} different words in bank m mod 32: ${BK / 4} passes for this store (the 4-byte rule: passes = the most different words on one bank).`;
+      if (st.lb !== undefined) return 'One 16-byte load and one 16-byte store per lane: the warp writes 128 neighbouring words of Bs, every bank 4 times, which is the fewest passes 512 bytes can take.';
+      if (st.dk !== undefined) return `${AR} + ${BR} shared values feed ${AR * BR} FMAs: ${((AR + BR) / (AR * BR)).toFixed(3)} reads per FMA. 16-byte rows: NVIDIA does not publish how 16-byte reads map to passes (book Table 5.3 measured them), so this shows the busiest bank's different words against the fewest passes those bytes need.` +
+        (k7 ? ' Each B read stays inside one 16-column sub-tile: lanes in one patch column share a piece (broadcast), and 4 pieces cover 16 banks once.'
+            : ' The first B read is book Fig 5.20\'s lower panel: 16 neighbouring pieces, words 0–63, 2 different words on every bank (measured 4 passes); the second read, 64 columns over, does the same with words 64–127. The book\'s solid 8×8 patches put 4 words on 16 banks instead (measured 8 passes).');
+      if (st.store) return 'Each lane writes rows of its patch with 16-byte stores.';
+      return '';
+    }
+  };
+}
+
 /* ---------- Tensor Cores (Lecture 12): WMMA ----------
    The portable WMMA API does not say which lane holds which fragment element, so these marks carry no lane. */
 const tc01 = {
@@ -646,8 +960,9 @@ function legacy(k){
 }
 const KERNELS = [legacy(naive(1)), legacy(naive(2)), legacy(kernel3), legacy(kernel4),
                  warpTiled([64,64,16,16,32,4,4], 5), warpTiled([64,64,16,16,32,4,4], 6), warpTiled(CANDIDATES[0], 7),
-                 tc01, tc02];
-const GROUPS = [[0, 'Lecture 8'], [4, 'Lecture 10'], [7, 'Lecture 12']];
+                 tc01, tc02, book1d(32), bookTiled(6), bookTiled(7)];
+const GROUPS = [[0, 'Lecture 8'], [4, 'Lecture 10'], [7, 'Lecture 12'], [9, 'Book ch. 4'], [10, 'Book ch. 5']];
+const BOOK_KI = 9;
 
 /* ---------- Metrics ---------- */
 /* Sector of a global-memory cell: 32 bytes = 8 floats or 16 halves. Every row (or column, for col-major B) in these
@@ -678,14 +993,20 @@ function smemStats(marks, panel, width = 32){
   const byIns = {};
   for (const mk of marks) if (mk.p === panel && mk.ins) (byIns[mk.ins] ??= []).push(mk);
   let instrs = 0, wavefronts = 0, bcast = 0;
+  const v = {instrs: 0, busiest: 0, min: 0, over: 0};   // 16-byte accesses: pass rules unpublished, so report words per bank
   for (const list of Object.values(byIns)){
-    instrs++;
     const bank = {};
     for (const x of list){ const a = x.r * width + x.c; (bank[a % 32] ??= new Set()).add(a); }
-    wavefronts += Math.max(...Object.values(bank).map(s => s.size));
+    const busiest = Math.max(...Object.values(bank).map(s => s.size));
+    if (list[0].v16){
+      const need = Math.ceil(new Set(list.map(x => x.r*width + x.c)).size * 4 / 128);
+      v.instrs++; v.busiest = Math.max(v.busiest, busiest); v.min += need; if (busiest > need) v.over++;
+      continue;
+    }
+    instrs++; wavefronts += busiest;
     if (new Set(list.map(x => x.r*width + x.c)).size === 1) bcast++;
   }
-  return {instrs, wavefronts, bcast};
+  return {instrs, wavefronts, bcast, v};
 }
 /* Re-style: an instruction whose 32 lanes all hit one address is a broadcast. */
 function markBroadcasts(marks){
@@ -701,7 +1022,8 @@ function setup(cv, rows, cols){ const W = cols*CS + 1, H = rows*CS + 1; cv.width
 function hatch(g, x, y){ g.fillStyle = '#1b1e25'; g.fillRect(x, y, CS, CS); g.strokeStyle = '#3a3f4b'; g.beginPath(); g.moveTo(x, y+CS); g.lineTo(x+CS, y); g.stroke(); }
 
 function drawPanel(cv, opt){
-  const {rows = 32, cols = 32, r0 = 0, c0 = 0, marks, base, spec, oob, lane, sectorSet, others = [], hue} = opt;
+  const {rows = 32, cols = 32, r0 = 0, c0 = 0, marks, base, spec, oob, lane, sectorSet, others = [], hue, cs, overlay} = opt;
+  const savedCS = CS; if (cs) CS = cs;
   const g = setup(cv, rows, cols), gap = CS > 4 ? 1 : 0;
   const inside = (r, c) => r >= 0 && c >= 0 && r < rows && c < cols;
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++){
@@ -725,11 +1047,13 @@ function drawPanel(cv, opt){
       for (const [, x, y, w, h] of sectorSet.values()){ const cc = x - c0, rr = y - r0;
         if (rr + h <= 0 || rr >= rows || cc + w <= 0 || cc >= cols) continue; g.strokeRect(cc*CS + .75, rr*CS + .75, w*CS - 2.5 + (CS > 4 ? 0 : 1), h*CS - 2.5 + (CS > 4 ? 0 : 1)); } }
   }
+  if (overlay) overlay(g, rows, cols);
   g.strokeStyle = COL.lane; g.lineWidth = CS > 4 ? 2 : 1;
   for (const mk of marks) if (mk.lane === lane){
     const r = mk.r - r0, c = mk.c - c0; if (!inside(r, c)) continue;
     if (CS > 4) g.strokeRect(c*CS + 1, r*CS + 1, CS - 3, CS - 3); else { g.fillStyle = COL.lane; g.fillRect(c*CS, r*CS, CS - gap, CS - gap); }
   }
+  CS = savedCS;
 }
 
 /* ---------- Registers ---------- */
@@ -797,6 +1121,7 @@ function init(){
   $('tileName').textContent = k.collective ? 'k chunk' : 'tile t';
   $('tileWrap').classList.toggle('hide', !k.tiled);
   $('cfgWrap').classList.toggle('hide', k.id !== 7);
+  $('tmWrap').classList.toggle('hide', k.id !== 'book1d');
   $('bxWrap').classList.toggle('hide', !k.blocks); $('byWrap').classList.toggle('hide', !k.blocks);
   if (k.blocks){ $('bx').max = k.blocks.x - 1; $('by').max = k.blocks.y - 1; }
   document.querySelectorAll('.smem').forEach(el => el.classList.toggle('hide', !geo.tA));
@@ -830,18 +1155,18 @@ function render(){
   const ob = p => others.filter(m => m.p === p);
   const hue = w => (w * 360 / k.numWarps) % 360;
   const oob = k.oob || {};
-  drawPanel($('cvC'), {...geo.C, ...win.C, marks: by('C'), others: ob('C'), hue, base: owner, spec: geo.C, lane: S.lane, sectorSet: gC.sectorSet, oob: oob.C});
-  drawPanel($('cvA'), {...geo.A, ...win.A, marks: by('A'), others: ob('A'), hue, spec: geo.A, lane: S.lane, sectorSet: gA.sectorSet, oob: oob.A});
-  drawPanel($('cvB'), {...geo.B, ...win.B, marks: by('B'), others: ob('B'), hue, spec: geo.B, lane: S.lane, sectorSet: gB.sectorSet, oob: oob.B});
+  drawPanel($('cvC'), {...geo.C, ...win.C, marks: by('C'), others: ob('C'), hue, base: owner, spec: geo.C, lane: S.lane, sectorSet: gC.sectorSet, oob: oob.C, cs: k.cs?.C, overlay: k.overlay?.C});
+  drawPanel($('cvA'), {...geo.A, ...win.A, marks: by('A'), others: ob('A'), hue, spec: geo.A, lane: S.lane, sectorSet: gA.sectorSet, oob: oob.A, cs: k.cs?.A});
+  drawPanel($('cvB'), {...geo.B, ...win.B, marks: by('B'), others: ob('B'), hue, spec: geo.B, lane: S.lane, sectorSet: gB.sectorSet, oob: oob.B, cs: k.cs?.B});
   const span = (p, w) => `rows ${w.r0}–${w.r0+p.rows-1}, cols ${w.c0}–${w.c0+p.cols-1}`;
   $('hC').textContent = k.blocks ? `C — block (${S.bx}, ${S.by}), ${span(geo.C, win.C)}` : 'C — thread view';
   $('hA').textContent = ki < 4 ? (k.tiled ? `A — global, cols ${win.A.c0}–${win.A.c0+31}` : 'A — global memory') : `A — global, ${span(geo.A, win.A)}`;
   $('hB').textContent = ki < 4 ? (k.tiled ? `B — global, rows ${win.B.r0}–${win.B.r0+31}` : 'B — global memory') : `B — global, ${span(geo.B, win.B)}`;
   if (geo.tA){
-    $('hTA').textContent = `tileA — shared memory [${geo.tA.rows}, ${geo.tA.cols}]`;
-    $('hTB').textContent = `tileB — shared memory [${geo.tB.rows}, ${geo.tB.cols}]`;
-    drawPanel($('cvTA'), {...geo.tA, marks: by('tA'), others: ob('tA'), hue, lane: S.lane});
-    drawPanel($('cvTB'), {...geo.tB, marks: by('tB'), others: ob('tB'), hue, lane: S.lane});
+    $('hTA').textContent = k.hTA || `tileA — shared memory [${geo.tA.rows}, ${geo.tA.cols}]`;
+    $('hTB').textContent = k.hTB || `tileB — shared memory [${geo.tB.rows}, ${geo.tB.cols}]`;
+    drawPanel($('cvTA'), {...geo.tA, marks: by('tA'), others: ob('tA'), hue, lane: S.lane, cs: k.cs?.tA, overlay: k.overlay?.tA});
+    drawPanel($('cvTB'), {...geo.tB, marks: by('tB'), others: ob('tB'), hue, lane: S.lane, cs: k.cs?.tB, overlay: k.overlay?.tB});
   }
 
   const sA = smemStats(f.marks, 'tA', geo.tA?.cols), sB = smemStats(f.marks, 'tB', geo.tB?.cols);
@@ -857,8 +1182,10 @@ function render(){
   if (gA.instrs) h += row(`global load A: ${unit(gA.instrs)}`, `${gA.sectors} sector${gA.sectors>1?'s':''}${uniq(gA)}${gA.bcast?' · broadcast':''}`, bad(gA) ? 'bad' : 'good') + row('&nbsp;&nbsp;distinct bytes / bytes fetched', eff(gA));
   if (gB.instrs) h += row(`global load B: ${unit(gB.instrs)}`, `${gB.sectors} sector${gB.sectors>1?'s':''}${uniq(gB)}${gB.bcast?' · broadcast':''}`, bad(gB) ? 'bad' : 'good') + row('&nbsp;&nbsp;distinct bytes / bytes fetched', eff(gB));
   if (gC.instrs) h += row(`global store C: ${unit(gC.instrs)}`, `${gC.sectors} sectors${uniq(gC)}`, bad(gC) ? 'bad' : 'good');
-  if (sA.instrs) h += row(`shared tileA: ${sA.instrs} instr${sA.instrs>1?'s':''}`, `${sA.wavefronts} wavefront${sA.wavefronts>1?'s':''}${sA.bcast?` · ${sA.bcast} broadcast`:''}`, ki >= 4 && sA.wavefronts > sA.instrs ? 'bad' : '');
+  if (sA.instrs) h += row(`${k.hTA ? 'shared As, 4-byte' : 'shared tileA'}: ${sA.instrs} instr${sA.instrs>1?'s':''}`, `${sA.wavefronts} wavefront${sA.wavefronts>1?'s':''}${sA.bcast?` · ${sA.bcast} broadcast`:''}`, ki >= 4 && sA.wavefronts > sA.instrs ? 'bad' : '');
   if (sB.instrs) h += row(`shared tileB: ${sB.instrs} instr${sB.instrs>1?'s':''}`, `${sB.wavefronts} wavefront${sB.wavefronts>1?'s':''}${sB.bcast?` · ${sB.bcast} broadcast`:''}`, ki >= 4 && sB.wavefronts > sB.instrs ? 'bad' : '');
+  const vrow = (nm, s) => s.v.instrs ? row(`${nm}, 16-byte: ${s.v.instrs} instr${s.v.instrs>1?'s':''}`, `busiest bank ${s.v.busiest} word${s.v.busiest>1?'s':''} · fewest passes ${s.v.min}`) : '';
+  h += vrow(k.hTA ? 'shared As' : 'shared tileA', sA) + vrow(k.hTB ? 'shared Bs' : 'shared tileB', sB);
   if (f.fma) h += row(k.collective ? 'multiply-adds this step (whole warp)' : 'FMAs this step (whole warp)', f.fma.toLocaleString());
   if (f.smemReads) h += row('shared reads per FMA, per thread', `${f.smemReads} / ${f.fmaPerThread} = ${(f.smemReads/f.fmaPerThread).toFixed(3)}`, f.smemReads/f.fmaPerThread >= 2 ? 'bad' : 'good');
   if (st.sync) h += '<span class="note">No memory traffic. Barrier: phase 1 writes must land before anyone reads the tile, and nobody may overwrite the tile while others are still reading it.</span>';
@@ -881,6 +1208,8 @@ function noteFor(ki, st){
 
 $('cfg').innerHTML = CANDIDATES.map((c, i) => `<option value="${i}">(${c.join(', ')}) · ${(c[0]/c[5])*(c[1]/c[6])} thr</option>`).join('');
 $('cfg').onchange = e => { cfgIdx = +e.target.value; KERNELS[6] = warpTiled(CANDIDATES[cfgIdx], 7); Object.assign(S, {step:0, tile:0, warp:0}); init(); };
+$('tmSel').innerHTML = BOOK_TM.map(v => `<option value="${v}">${v} · ${1024/v} threads${v === 32 ? ' (listing)' : ''}</option>`).join('');
+$('tmSel').onchange = e => { KERNELS[BOOK_KI] = book1d(+e.target.value); Object.assign(S, {step:0, tile:0, warp:0}); init(); };
 $('allw').onchange = render;
 ['step','tile','warp','lane','bx','by'].forEach(id => $(id).oninput = e => { S[id] = +e.target.value; render(); });
 $('prev').onclick = () => { S.step = Math.max(0, S.step - 1); render(); };
@@ -902,6 +1231,7 @@ $('play').onclick = () => {
 };
 document.addEventListener('keydown', e => { if (e.key === 'ArrowRight') advance(); if (e.key === 'ArrowLeft'){ S.step = Math.max(0, S.step-1); render(); } });
 
+{ const hk = KERNELS.findIndex(k => '#' + k.id === location.hash); if (hk >= 0) ki = hk; }
 buildTabs(); init();
 </script>
 </body>
