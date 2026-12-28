@@ -1,0 +1,15 @@
+\section{Introduction and Problem Statement}
+\label{sec:intro}
+
+Open-weight large language models have evolved rapidly beyond the uniform transformer block introduced in GPT-2~\cite{radford2019gpt2}. At the same time, workstation-class Blackwell hardware such as the \textbf{NVIDIA DGX Spark (GB10, compute capability 12.1, \texttt{sm\_121a})} introduces a dramatically different compute-to-bandwidth envelope from datacenter GPUs like the H100 and B200. General-purpose inference engines (vLLM, SGLang, FlashInfer) ship runtime-dispatched kernels tuned primarily for datacenter GPUs with multi-terabyte-per-second HBM3e, \texttt{tcgen05}/\texttt{wgmma} tensor instructions, Tensor Memory (TMEM), and 132--188 Streaming Multiprocessors (SMs). GB10 lacks \texttt{tcgen05}, TMEM, and \texttt{wgmma}, provides only \textbf{48 SMs} and \textbf{99~KiB} opt-in shared memory per block, and connects to \textbf{128~GB unified LPDDR5X} memory delivering \textbf{262.6~GB/s} measured streaming bandwidth (273~GB/s nominal).
+
+\textbf{Sparkforge} is a single-target Rust CUDA inference engine engineered exclusively for GB10. Given a Hugging Face \texttt{config.json}, Sparkforge derives every exact tensor shape, plans GB10-aware tile geometries and launch grids, emits CUDA C++ with all dimensions fixed as \texttt{constexpr}, and compiles directly to \texttt{sm\_121a} via NVRTC. Its flagship target is \textbf{Qwen3.8-Flash-Next NVFP4} (\texttt{qwen4\_exp})~\cite{qwen38flashnext}, an experimental Qwen4-family preview architecture combining hybrid linear/sparse attention, widened multi-stream residuals, ultra-sparse Mixture-of-Experts, and off-accelerator N-gram embeddings.
+
+\paragraph{Capstone Goals and Contributions.}
+This draft capstone report establishes the technical foundation for optimizing Qwen3.8-Flash-Next on a single DGX Spark:
+\begin{enumerate}
+  \item \textbf{GPT-2-Up Architectural Guide (\Cref{sec:arch}):} Plain-English explanations, intuitive mental models, exact mathematical equations, and verified tensor dimensions for every architectural component beyond GPT-2.
+  \item \textbf{GB10 Microarchitectural Roofline (\Cref{sec:hw}):} Ground-truth hardware characterization of \texttt{sm\_121a}, incorporating directly measured compute peaks across five precisions (FP32 28.0, TF32 57.2, BF16 124.5, MXFP8 249.0, NVFP4 498.0~TFLOPS) and measured LPDDR5X bandwidth (262.6~GB/s).
+  \item \textbf{Kernel Engineering \& Arithmetic Intensity (\Cref{sec:kernels}):} Quantitative roofline analysis across 32 measured Sparkforge kernels spanning decode ($M=1$), speculative verification ($M=5$), and prefill ($M=16{,}384$).
+  \item \textbf{Evaluation, Live Companion \& Empirical Tracker (\Cref{sec:eval,sec:open}):} Head-to-head results against production \texttt{vLLM + b12x}, an interactive visual companion at \url{https://pages.swesty.net/kernels/qwen3.8-flash-next/}, and an explicit tracker for the remaining end-to-end prefill and speculative-decoding milestones.
+\end{enumerate}

@@ -1,0 +1,123 @@
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage[margin=0.95in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds}
+\usepackage[colorlinks=true,linkcolor=blue!65!black,citecolor=teal!70!black,urlcolor=blue!70!black]{hyperref}
+\usepackage{cleveref}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{fancyhdr}
+
+\definecolor{accentblue}{HTML}{0284C7}
+\definecolor{accentpurple}{HTML}{6D28D9}
+\definecolor{accentpink}{HTML}{BE185D}
+\definecolor{accentgreen}{HTML}{15803D}
+\definecolor{accentamber}{HTML}{B45309}
+\definecolor{panelbg}{HTML}{F8FAFC}
+\definecolor{panelborder}{HTML}{CBD5E1}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\textcolor{gray}{Sparkforge Capstone Report (Draft) --- Qwen3.8-Flash-Next on GB10}}
+\rhead{\small\textcolor{gray}{\thepage}}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=2pt,topsep=4pt}
+
+\title{\textbf{Model-Specialized CUDA Inference for Qwen3.8-Flash-Next on NVIDIA DGX Spark (GB10 / \texttt{sm\_121a})}\\[0.4em]
+\large Architecture Deep Dive from a GPT-2 Baseline, Multi-Precision Roofline Analysis, and Sparkforge Kernel Engineering (Draft Capstone Report)}
+\author{Shawn West (\texttt{swesty})\\
+\small Vizuara Kernel Engineering Workshop --- Capstone Draft\\
+\small Interactive Companion: \url{https://pages.swesty.net/kernels/qwen3.8-flash-next/}}
+\date{Last updated: December 28, 2026 \quad (\texttt{sparkforge} HEAD \texttt{ddcbba7})}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\textbf{Qwen3.8-Flash-Next} (\texttt{qwen4\_exp}) departs sharply from the classic GPT-2 transformer stack by combining a 48-layer \textbf{3:1 hybrid attention schedule} (36 Gated DeltaNet linear-recurrent layers and 12 Qwen Sparse Attention layers with a 4-token micro-block indexer), \textbf{4-stream Hyper-Connections} (97 gated residual mixers per token), an \textbf{ultra-sparse 512-expert Mixture-of-Experts} activating only $\approx 6.67$B of $\approx 126.3$B main parameters per token, and a \textbf{51.2B off-accelerator N-gram Per-Layer Embedding (PLE) table} streamed asynchronously from disk via Linux \texttt{io\_uring}. Running this model efficiently on a single \textbf{NVIDIA DGX Spark (GB10, \texttt{sm\_121a})} is fundamentally constrained by desktop Blackwell's unusual compute-to-bandwidth ratio: warp-level \texttt{mma.sync} Tensor Cores reach \textbf{124.5 TFLOPS} (BF16), \textbf{249 TFLOPS} (MXFP8), and \textbf{498 TFLOPS} (NVFP4), while unified LPDDR5X memory measures \textbf{262.6 GB/s} streaming peak (273 GB/s nominal), yielding roofline ridge points up to \textbf{1,896 FLOPs/Byte}. We present a ground-up architectural exposition anchored to GPT-2, characterize GB10's measured compute and memory ceilings (including newly measured \textbf{28.0 TFLOPS} FP32 CUDA-core and \textbf{57.2 TFLOPS} TF32 peaks), plot the arithmetic intensity of 31 custom NVRTC-specialized CUDA kernels built in \textbf{Sparkforge}, and evaluate end-to-end performance against production \texttt{vLLM + b12x}. On batch-1 decode at 4K context, Sparkforge reaches \textbf{31.5--31.8 tok/s} (\textbf{+11.7\%} ahead of vLLM without speculation) using lossless 12-bit \textbf{BF12} weight packing, 3-launch F9 MoE fusion, and Programmatic Dependent Launch (PDL), while its 16K NVFP4 routed MoE prefill already runs \textbf{2.39$\times$ faster per token} than vLLM+b12x.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\input{sections/01_introduction}
+\input{sections/02_architecture}
+\input{sections/03_hardware_gb10}
+\input{sections/04_kernels_and_roofline}
+\input{sections/05_evaluation_and_roadmap}
+\input{sections/06_open_items_and_tracker}
+
+\bibliographystyle{plainnat}
+\begin{thebibliography}{12}
+
+\bibitem[Ainslie et~al.(2023)]{ainslie2023gqa}
+Joshua Ainslie, James Lee-Thorp, Michiel de~Jong, Yury Zemlyanskiy, Federico Lebr{\'o}n, and Sumit Sanghai.
+\newblock GQA: Training generalized multi-query transformer models from multi-head checkpoints.
+\newblock \emph{EMNLP}, 2023. arXiv:2305.13245.
+
+\bibitem[Dao(2023)]{dao2023flashattention2}
+Tri Dao.
+\newblock FlashAttention-2: Faster attention with better parallelism and work partitioning.
+\newblock \emph{ICLR}, 2024. arXiv:2307.08691.
+
+\bibitem[Qwen Team(2026)]{qwen38flashnext}
+Qwen Team (Alibaba).
+\newblock Qwen3.8-Flash-Next open-weight multimodal sparse MoE preview (\texttt{qwen4\_exp}).
+\newblock Hugging Face Hub, 2026. \url{https://huggingface.co/Qwen/Qwen3.8-Flash-Next}.
+
+\bibitem[Radford et~al.(2019)]{radford2019gpt2}
+Alec Radford, Jeffrey Wu, Rewon Child, David Luan, Dario Amodei, and Ilya Sutskever.
+\newblock Language models are unsupervised multitask learners (GPT-2).
+\newblock OpenAI Technical Report, 2019.
+
+\bibitem[Shazeer(2020)]{shazeer2020glu}
+Noam Shazeer.
+\newblock GLU variants improve transformer.
+\newblock arXiv:2002.05202, 2020.
+
+\bibitem[Su et~al.(2021)]{su2021roformer}
+Jianlin Su, Yu~Lu, Shengfeng Pan, Ahmed Murtadha, Bo~Wen, and Yunfeng Liu.
+\newblock RoFormer: Enhanced transformer with rotary position embedding.
+\newblock \emph{Neurocomputing}, 2024. arXiv:2104.09864.
+
+\bibitem[Vaswani et~al.(2017)]{vaswani2017attention}
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan~N. Gomez, {\L}ukasz Kaiser, and Illia Polosukhin.
+\newblock Attention is all you need.
+\newblock \emph{NeurIPS}, 2017.
+
+\bibitem[Williams et~al.(2009)]{williams2009roofline}
+Samuel Williams, Andrew Waterman, and David Patterson.
+\newblock Roofline: An insightful visual performance model for multicore architectures.
+\newblock \emph{Communications of the ACM}, 52(4):65--76, 2009.
+
+\bibitem[Yang et~al.(2024)]{yang2024gdn}
+Songlin Yang, Jan Kautz, and Ali Hatamizadeh.
+\newblock Gated Delta Networks: Improving Mamba2 with Delta Rule.
+\newblock \emph{ICLR}, 2025. arXiv:2412.06464.
+
+\bibitem[Zhang and Sennrich(2019)]{zhang2019rmsnorm}
+Biao Zhang and Rico Sennrich.
+\newblock Root mean square layer normalization.
+\newblock \emph{NeurIPS}, 2019. arXiv:1910.07467.
+
+\bibitem[Zhu et~al.(2024)]{zhu2024hyperconnections}
+Defa Zhu, Hong-Zhi Huang, Zi-Hao Huang, et~al.
+\newblock Hyper-Connections.
+\newblock arXiv:2409.19606, 2024.
+
+\end{thebibliography}
+
+\end{document}

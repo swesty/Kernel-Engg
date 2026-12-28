@@ -1,0 +1,1329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwen3.8-Flash-Next Architecture &amp; GB10 Roofline · sparkforge</title>
+<meta name="description" content="Interactive visual guide to Qwen3.8-Flash-Next from a GPT-2 baseline, plus Sparkforge CUDA kernels and NVIDIA DGX Spark (GB10 / sm_121a) roofline analysis.">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0c1017;
+    --panel: #131924;
+    --panel2: #192130;
+    --panel3: #202a3c;
+    --ink: #eaf0f8;
+    --muted: #9daec3;
+    --dim: #7c8da5;
+    --line: #263448;
+    --accent: #7dd3fc;
+    --blue: #38bdf8;
+    --purple: #a78bfa;
+    --pink: #f472b6;
+    --amber: #f59e0b;
+    --green: #22c55e;
+    --cyan: #22d3ee;
+    --red: #fb7185;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14.5px/1.6 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code {
+    font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: #1f293b;
+    border: 1px solid #2d3b52;
+    border-radius: 4px;
+    padding: 1px 5px;
+    color: #dbeafe;
+  }
+  .wrap { max-width: 1220px; margin: 0 auto; padding: 20px 22px 64px; }
+  .topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    font-size: 13px;
+    color: var(--muted);
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+  header { padding: 26px 0 18px; }
+  .eyebrow {
+    text-transform: uppercase;
+    font: 600 11.5px ui-monospace, monospace;
+    letter-spacing: 0.14em;
+    color: var(--accent);
+    margin-bottom: 8px;
+  }
+  h1 {
+    font-size: clamp(26px, 4.2vw, 40px);
+    letter-spacing: -0.035em;
+    line-height: 1.12;
+    margin: 0 0 10px;
+    font-weight: 700;
+  }
+  .lead {
+    color: var(--muted);
+    font-size: 15.5px;
+    max-width: 82ch;
+    margin: 0 0 18px;
+  }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+  .kpi {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .kpi .k-label { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); }
+  .kpi .k-val { font-size: 21px; font-weight: 700; margin: 3px 0 2px; font-variant-numeric: tabular-nums; }
+  .kpi .k-sub { font-size: 12px; color: var(--muted); }
+
+  /* Tabs */
+  .tabs {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 0;
+  }
+  .tab {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-bottom: none;
+    color: var(--muted);
+    padding: 9px 15px;
+    border-radius: 8px 8px 0 0;
+    cursor: pointer;
+    font: 600 13px inherit;
+    transition: background 0.15s, color 0.15s;
+  }
+  .tab:hover { color: var(--ink); background: var(--panel2); }
+  .tab.on {
+    color: var(--ink);
+    background: var(--panel2);
+    border-color: #3a4d69;
+    position: relative;
+    top: 1px;
+  }
+  main {
+    background: var(--panel2);
+    border: 1px solid var(--line);
+    border-top: none;
+    border-radius: 0 10px 10px 10px;
+    padding: 20px 20px 28px;
+  }
+  section.pane { display: none; }
+  section.pane.on { display: block; }
+
+  h2 { font-size: 19px; margin: 0 0 8px; letter-spacing: -0.02em; }
+  h3 { font-size: 15px; margin: 0 0 6px; }
+  p { margin: 0 0 10px; }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 14px;
+  }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+  .split { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 880px) { .split, .grid-2 { grid-template-columns: 1fr; } }
+
+  .chip {
+    display: inline-block;
+    border-radius: 999px;
+    padding: 1px 8px;
+    font: 600 11px ui-monospace, monospace;
+    border: 1px solid currentColor;
+    white-space: nowrap;
+  }
+  .c-blue { color: var(--blue); }
+  .c-purple { color: var(--purple); }
+  .c-pink { color: var(--pink); }
+  .c-amber { color: var(--amber); }
+  .c-green { color: var(--green); }
+  .c-cyan { color: var(--cyan); }
+  .c-red { color: var(--red); }
+  .c-dim { color: var(--muted); }
+
+  .callout {
+    border-left: 3px solid var(--blue);
+    background: #101c2b;
+    padding: 10px 14px;
+    border-radius: 0 8px 8px 0;
+    margin: 10px 0 14px;
+    font-size: 13.5px;
+    color: #d7e7f8;
+  }
+  .callout.amber { border-color: var(--amber); background: #211a10; color: #f7e4c5; }
+  .callout.green { border-color: var(--green); background: #0f2118; color: #d2f5df; }
+
+  /* Buttons & controls */
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 12px; }
+  button.btn {
+    background: var(--panel3);
+    border: 1px solid #394b66;
+    color: var(--ink);
+    padding: 6px 12px;
+    border-radius: 7px;
+    cursor: pointer;
+    font: 600 12.5px inherit;
+  }
+  button.btn:hover { background: #29364d; border-color: var(--accent); }
+  button.btn.on { background: #14324a; border-color: var(--blue); color: #e0f2fe; }
+  label.ctrl { font-size: 12.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+  input[type="range"] { accent-color: var(--blue); cursor: pointer; }
+
+  /* 48-layer strip */
+  .layer-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+    gap: 4px;
+    margin: 10px 0;
+  }
+  .lbox {
+    height: 36px;
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font: 700 10.5px ui-monospace, monospace;
+    cursor: pointer;
+    border: 1px solid transparent;
+    user-select: none;
+    transition: transform 0.1s, border-color 0.1s;
+  }
+  .lbox:hover { transform: translateY(-2px); border-color: #fff; }
+  .lbox.sel { border: 2px solid #fff; box-shadow: 0 0 0 2px rgba(125,211,252,0.35); }
+  .lbox.gdn { background: #162a3d; color: #7dd3fc; border-color: #244766; }
+  .lbox.qsa { background: #2c1e45; color: #d8b4fe; border-color: #5b3a99; }
+  .lbox.ple { background: #153429; color: #6ee7b7; border-color: #266b51; }
+  .lbox.special { background: #302414; color: #fcd34d; border-color: #6e4e1f; }
+  .lbox small { font-size: 8.5px; opacity: 0.85; font-weight: 500; }
+
+  /* Stepper pills */
+  .step-pills { display: flex; flex-wrap: wrap; gap: 5px; margin: 10px 0; }
+  .spill {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    padding: 5px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .spill.on { background: #153147; border-color: var(--blue); color: #fff; font-weight: 600; }
+
+  /* Tables */
+  .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; margin: 8px 0 14px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { background: #101620; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr:hover td { background: rgba(125,211,252,0.04); }
+
+  /* Bars */
+  .barrow {
+    display: grid;
+    grid-template-columns: 185px 1fr 125px;
+    gap: 10px;
+    align-items: center;
+    margin: 6px 0;
+    font-size: 12.5px;
+  }
+  @media (max-width: 640px) { .barrow { grid-template-columns: 120px 1fr 90px; font-size: 11.5px; } }
+  .track { background: #101621; border-radius: 5px; height: 18px; overflow: hidden; border: 1px solid #222e42; }
+  .fill { height: 100%; border-radius: 4px; transition: width 0.25s ease; }
+
+  /* Expert grid (512 experts) */
+  .exp-grid {
+    display: grid;
+    grid-template-columns: repeat(32, 1fr);
+    gap: 2px;
+    margin: 8px 0;
+  }
+  @media (max-width: 600px) { .exp-grid { grid-template-columns: repeat(16, 1fr); } }
+  .ex-cell {
+    aspect-ratio: 1;
+    border-radius: 2px;
+    background: #1a2333;
+  }
+  .ex-cell.on { background: #f472b6; box-shadow: 0 0 6px rgba(244,114,182,0.7); }
+
+  /* GDN mini matrix */
+  .mat-grid {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 3px;
+    max-width: 260px;
+  }
+  .mat-cell {
+    aspect-ratio: 1;
+    border-radius: 3px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font: 600 9.5px ui-monospace, monospace;
+    color: #0b1017;
+  }
+
+  /* QSA blocks */
+  .qsa-blocks {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(14px, 1fr));
+    gap: 3px;
+    margin: 8px 0;
+  }
+  .qblk { height: 14px; border-radius: 2px; background: #1c2536; }
+  .qblk.hit { background: #a78bfa; }
+  .qblk.tail { background: #22c55e; }
+
+  /* BF12 bit strip */
+  .bit-strip { display: flex; gap: 3px; flex-wrap: wrap; margin: 8px 0; }
+  .bit {
+    width: 24px; height: 28px; border-radius: 4px;
+    display: flex; align-items: center; justify-content: center;
+    font: 700 11px ui-monospace, monospace;
+  }
+  .bit.s { background: #7f1d1d; color: #fecaca; border: 1px solid #ef4444; }
+  .bit.e { background: #1e3a5f; color: #bae6fd; border: 1px solid #38bdf8; }
+  .bit.m { background: #14532d; color: #bbf7d0; border: 1px solid #22c55e; }
+  .bit.d { background: #4c1d95; color: #e9d5ff; border: 1px solid #a78bfa; }
+
+  svg { display: block; width: 100%; height: auto; }
+  .rf-pt { cursor: pointer; transition: r 0.12s; }
+  footer { margin-top: 26px; color: var(--dim); font-size: 12.5px; border-top: 1px solid var(--line); padding-top: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="topbar">
+    <div><a href="../">← All kernel tools</a> · <span>sparkforge capstone visual guide</span></div>
+    <div>Target: <code>NVIDIA DGX Spark (GB10 / sm_121a)</code></div>
+  </nav>
+
+  <header>
+    <div class="eyebrow">Architecture + Roofline Explorer · GPT-2 → Qwen3.8-Flash-Next</div>
+    <h1>Qwen3.8-Flash-Next on GB10</h1>
+    <p class="lead">
+      A plain-English visual tour of every layer in <strong>Qwen3.8-Flash-Next</strong> (<code>qwen4_exp</code>) starting from GPT-2—explaining
+      <strong>Gated DeltaNet (GDN)</strong>, <strong>Qwen Sparse Attention (QSA)</strong>, <strong>4-stream Hyper-Connections</strong>,
+      <strong>512-expert MoE</strong>, <strong>51B off-GPU N-gram PLE</strong>, and <strong>Sparkforge's lossless BF12 &amp; SM121 CUDA kernels</strong>
+      with a live GB10 roofline plot.
+    </p>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="k-label">Model Scale (Text LM)</div>
+        <div class="k-val" style="color:var(--accent)">126.3B <span style="font-size:14px;color:var(--muted)">/ 6.67B active</span></div>
+        <div class="k-sub">+ 51.2B N-gram PLE table (28.8 GB NVFP4 streamed via <code>io_uring</code>)</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">3:1 Hybrid Backbone</div>
+        <div class="k-val" style="color:var(--purple)">36 GDN + 12 QSA</div>
+        <div class="k-sub">48 layers · 4 residual streams (10,240 wide) · 256K native context</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">Sparkforge Decode (GB10, 4K)</div>
+        <div class="k-val" style="color:var(--green)">31.6 tok/s <span style="font-size:14px;color:var(--muted)">(31.6 ms)</span></div>
+        <div class="k-sub">+11.7% faster than vLLM MTP-off (28.3) · 6.86 GB/tok with lossless BF12</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">GB10 NVFP4 Ridge Point</div>
+        <div class="k-val" style="color:var(--pink)">1,896 FLOPs/B</div>
+        <div class="k-sub">498 TFLOPS ÷ 262.6 GB/s · Decode sits at 0.88–24 FLOPs/B (memory wall!)</div>
+      </div>
+    </div>
+  </header>
+
+  <div class="tabs" role="tablist">
+    <button class="tab on" data-tab="arch" role="tab" aria-selected="true">1. Architecture vs. GPT-2</button>
+    <button class="tab" data-tab="labs" role="tab" aria-selected="false">2. Interactive Mechanics (GDN · QSA · HC · MoE · PLE · BF12)</button>
+    <button class="tab" data-tab="roofline" role="tab" aria-selected="false">3. GB10 Roofline &amp; Arithmetic Intensity</button>
+    <button class="tab" data-tab="budget" role="tab" aria-selected="false">4. Decode Step Budget &amp; Kernel Catalog</button>
+  </div>
+
+  <main>
+    <!-- ==================== TAB 1: ARCHITECTURE ==================== -->
+    <section class="pane on" id="tab-arch">
+      <h2>From GPT-2 to Qwen3.8-Flash-Next: What Changed &amp; Why</h2>
+      <p style="color:var(--muted);max-width:90ch">
+        In GPT-2, every layer is identical: a single residual wire carries one vector through <em>LayerNorm → Full Attention → Add → LayerNorm → Dense MLP → Add</em>.
+        At 125B+ parameters and 256,000 tokens, GPT-2 hits three walls: quadratic KV-cache memory, dense matrix bandwidth on decode, and representation collapse in deep single-lane residuals.
+        Qwen3.8-Flash-Next replaces every piece with a specialized module.
+      </p>
+
+      <div class="split">
+        <div class="card">
+          <h3>Side-by-Side Blueprint: GPT-2 Layer vs. Qwen3.8 4-Layer Macro-Block</h3>
+          <svg viewBox="0 0 680 410" aria-label="GPT-2 vs Qwen3.8 architecture diagram">
+            <rect width="680" height="410" rx="10" fill="#0d131d"/>
+            <!-- GPT-2 Column -->
+            <rect x="16" y="14" width="215" height="382" rx="8" fill="#131b29" stroke="#2a3952"/>
+            <text x="123" y="36" text-anchor="middle" fill="#94a3b8" font-size="12" font-weight="700">GPT-2 (Single Uniform Layer)</text>
+            <rect x="44" y="54" width="158" height="28" rx="6" fill="#1e293b" stroke="#475569"/>
+            <text x="123" y="72" text-anchor="middle" fill="#e2e8f0" font-size="11">1 Residual Wire (d = 768)</text>
+            <path d="M123 82 v22" stroke="#64748b" stroke-width="2"/>
+            <rect x="44" y="104" width="158" height="34" rx="6" fill="#1e293b" stroke="#475569"/>
+            <text x="123" y="125" text-anchor="middle" fill="#cbd5e1" font-size="11">LayerNorm + Dense MHA</text>
+            <path d="M123 138 v20" stroke="#64748b" stroke-width="2"/>
+            <circle cx="123" cy="170" r="12" fill="#0f172a" stroke="#64748b" stroke-width="1.6"/>
+            <text x="123" y="174" text-anchor="middle" fill="#e2e8f0" font-size="13">+</text>
+            <path d="M44 68 H28 V170 H111" fill="none" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4,3"/>
+            <path d="M123 182 v22" stroke="#64748b" stroke-width="2"/>
+            <rect x="44" y="204" width="158" height="36" rx="6" fill="#1e293b" stroke="#475569"/>
+            <text x="123" y="226" text-anchor="middle" fill="#cbd5e1" font-size="11">LayerNorm + Dense GELU MLP</text>
+            <path d="M123 240 v20" stroke="#64748b" stroke-width="2"/>
+            <circle cx="123" cy="272" r="12" fill="#0f172a" stroke="#64748b" stroke-width="1.6"/>
+            <text x="123" y="276" text-anchor="middle" fill="#e2e8f0" font-size="13">+</text>
+            <path d="M123 188 H28 V272 H111" fill="none" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4,3"/>
+            <text x="123" y="316" text-anchor="middle" fill="#fb7185" font-size="10.5" font-weight="600">Bottlenecks at 125B / 256K:</text>
+            <text x="123" y="334" text-anchor="middle" fill="#94a3b8" font-size="10">• KV cache grows O(L) every layer</text>
+            <text x="123" y="350" text-anchor="middle" fill="#94a3b8" font-size="10">• 100% of MLP weights read/token</text>
+            <text x="123" y="366" text-anchor="middle" fill="#94a3b8" font-size="10">• 1 residual lane collapses depth</text>
+            <text x="123" y="382" text-anchor="middle" fill="#94a3b8" font-size="10">• Learned pos embeds cap context</text>
+
+            <!-- Arrow -->
+            <text x="245" y="205" text-anchor="middle" fill="#7dd3fc" font-size="22" font-weight="700">→</text>
+
+            <!-- Qwen3.8 Column -->
+            <rect x="262" y="14" width="402" height="382" rx="8" fill="#111a28" stroke="#304868"/>
+            <text x="463" y="36" text-anchor="middle" fill="#7dd3fc" font-size="12" font-weight="700">Qwen3.8-Flash-Next (4-Stream Highway × 12 Macro-Blocks)</text>
+
+            <!-- 4 parallel highway wires -->
+            <line x1="286" y1="54" x2="286" y2="378" stroke="#38bdf8" stroke-width="2"/>
+            <line x1="294" y1="54" x2="294" y2="378" stroke="#22d3ee" stroke-width="2"/>
+            <line x1="302" y1="54" x2="302" y2="378" stroke="#a78bfa" stroke-width="2"/>
+            <line x1="310" y1="54" x2="310" y2="378" stroke="#f472b6" stroke-width="2"/>
+            <text x="298" y="391" text-anchor="middle" fill="#7dd3fc" font-size="9.5" font-weight="600">4 Streams (10,240)</text>
+
+            <!-- PLE -->
+            <rect x="328" y="50" width="324" height="44" rx="6" fill="#112b22" stroke="#22c55e"/>
+            <text x="338" y="68" fill="#86efac" font-size="11" font-weight="700">Layer 1 Only: Off-GPU N-Gram PLE (51.2B NVFP4)</text>
+            <text x="338" y="84" fill="#cbd5e1" font-size="9.5">io_uring disk gather (16×90 B) → key/val proj → 3-dilated conv1d</text>
+
+            <!-- HC Mixer 1 -->
+            <rect x="328" y="106" width="324" height="40" rx="6" fill="#172438" stroke="#38bdf8"/>
+            <text x="338" y="123" fill="#7dd3fc" font-size="11" font-weight="700">Hyper-Connection Mixer (BF12 down + BF16 up)</text>
+            <text x="338" y="138" fill="#cbd5e1" font-size="9.4">Writes prev block into 4 lanes; gated bottleneck reads 2,560-d</text>
+
+            <!-- 3x GDN + 1x QSA -->
+            <rect x="328" y="158" width="157" height="72" rx="6" fill="#13293d" stroke="#38bdf8"/>
+            <text x="338" y="176" fill="#7dd3fc" font-size="11" font-weight="700">3× GDN (36 Layers)</text>
+            <text x="338" y="191" fill="#cbd5e1" font-size="9.6">MXFP8 projs + conv1d</text>
+            <text x="338" y="205" fill="#cbd5e1" font-size="9.6">Fixed 3 MiB FP32 state</text>
+            <text x="338" y="219" fill="#94a3b8" font-size="9.3">O(1) memory · decay+delta</text>
+
+            <rect x="495" y="158" width="157" height="72" rx="6" fill="#24183b" stroke="#a78bfa"/>
+            <text x="505" y="176" fill="#d8b4fe" font-size="11" font-weight="700">1× QSA (12 Layers)</text>
+            <text x="505" y="191" fill="#cbd5e1" font-size="9.6">4-tok micro-block indexer</text>
+            <text x="505" y="205" fill="#cbd5e1" font-size="9.6">Top-512 blks (≤2,051 tok)</text>
+            <text x="505" y="219" fill="#94a3b8" font-size="9.3">24Q:2KV FP8 · 25% MRoPE</text>
+
+            <!-- HC Mixer 2 -->
+            <rect x="328" y="242" width="324" height="32" rx="6" fill="#172438" stroke="#38bdf8"/>
+            <text x="338" y="262" fill="#7dd3fc" font-size="10.2" font-weight="600">Hyper-Connection Mixer → blends GDN/QSA, reads for MoE</text>
+
+            <!-- MoE -->
+            <rect x="328" y="286" width="324" height="54" rx="6" fill="#2c162b" stroke="#f472b6"/>
+            <text x="338" y="304" fill="#fbcfe8" font-size="11" font-weight="700">Ultra-Sparse MoE (512 Routed + 1 Shared Expert)</text>
+            <text x="338" y="320" fill="#cbd5e1" font-size="9.5">BF16 Softmax Router → Top-10 NVFP4 SwiGLU + MXFP8 Shared</text>
+            <text x="338" y="333" fill="#94a3b8" font-size="9.3">F9 3-launch fusion · only 1.95% of routed experts active/token</text>
+
+            <!-- Output -->
+            <rect x="328" y="352" width="324" height="32" rx="6" fill="#292012" stroke="#f59e0b"/>
+            <text x="338" y="372" fill="#fde68a" font-size="10.2" font-weight="700">Final HC Mix → BF12 lm_head (248,320) + MTP Draft</text>
+
+            <!-- Connectors to 4 streams -->
+            <path d="M310 72 H328 M310 126 H328 M310 258 H328 M310 368 H328" stroke="#7dd3fc" stroke-width="1.5"/>
+          </svg>
+        </div>
+
+        <div class="card">
+          <h3>Interactive 48-Layer Map (Click Any Block)</h3>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:6px">
+            <span class="chip c-blue">GDN (36)</span>
+            <span class="chip c-purple">QSA (12)</span>
+            <span class="chip c-green">L1 has PLE</span>
+            <span class="chip c-amber">Embed / Head / MTP</span>
+          </div>
+          <div class="layer-strip" id="layer-strip"></div>
+          <div id="layer-detail" style="margin-top:10px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:12px 14px"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Interactive Token Journey Stepper (Batch 1 Decode)</h3>
+        <p style="color:var(--muted);font-size:13px">Follow a single generated token from token ID to next-token logit across all 10 pipeline stages.</p>
+        <div class="controls">
+          <button class="btn" id="step-prev">← Prev Stage</button>
+          <button class="btn on" id="step-next">Next Stage →</button>
+          <span id="step-counter" style="font:600 12.5px ui-monospace,monospace;color:var(--accent)"></span>
+        </div>
+        <div class="step-pills" id="step-pills"></div>
+        <div id="step-body" class="grid-2" style="margin-top:10px"></div>
+      </div>
+
+      <div class="card">
+        <h3>Quick Translation Dictionary: GPT-2 → Qwen3.8-Flash-Next</h3>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr><th>GPT-2 Concept</th><th>Qwen3.8-Flash-Next Upgrade</th><th>Plain-English Intuition</th><th>Exact Config Numbers</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><b>LayerNorm</b></td><td><b>Gemma RMSNorm</b> <code>(1 + w)</code></td><td>Drops mean subtraction; adds 1 to learned weight so zero-init starts as exact identity.</td><td><code>eps = 1e-6</code>, F32 weights on HC &amp; PLE</td></tr>
+              <tr><td><b>Learned Pos Emb</b></td><td><b>Partial Interleaved MRoPE</b></td><td>Rotates only the first 25% of head dimensions like clock hands; supports 3D (T/H/W) video/image coords.</td><td><code>rotary_factor = 0.25</code> (64/256), <code>θ = 10M</code>, <code>[11,11,10]</code></td></tr>
+              <tr><td><b>Dense MHA (1:1)</b></td><td><b>3:1 GDN + QSA Hybrid</b></td><td>3 of 4 layers compress history into a fixed 3 MiB scratchpad (GDN); 1 of 4 does sparse lookup (QSA).</td><td>36 GDN + 12 QSA layers (layers 3, 7, …, 47)</td></tr>
+              <tr><td><b>Full KV Cache</b></td><td><b>QSA Micro-Block Indexer + FP8 KV</b></td><td>Groups tokens into 4-token folders, scores folders cheaply, reads only top 512 folders (≤2,051 tokens).</td><td><code>budget = 2048</code>, <code>compress = 4</code>, 24Q:2KV (12:1 GQA)</td></tr>
+              <tr><td><b>Single Residual</b></td><td><b>4-Stream Hyper-Connections</b></td><td>Replaces 1 highway lane with 4 parallel lanes; mixers dynamically route &amp; blend what each layer reads/writes.</td><td><code>S = 4</code> (10,240 wide), <code>lowrank = 320</code>, 97 mixers</td></tr>
+              <tr><td><b>Dense GELU MLP</b></td><td><b>Ultra-Sparse SwiGLU MoE</b></td><td>512 specialist sub-networks; a softmax router wakes only 10 + 1 gated generalist per token.</td><td>512 routed (top-10, NVFP4) + 1 shared (MXFP8), <code>d_ff = 640</code></td></tr>
+              <tr><td><b>Vocab Embed Only</b></td><td><b>Off-GPU N-Gram PLE (51.2B)</b></td><td>Hashes recent 2- &amp; 3-token phrases into a 28.8 GB NVFP4 table streamed from NVMe via <code>io_uring</code>.</td><td>16 heads × ~20M rows × 160d, injected at Layer 1</td></tr>
+              <tr><td><b>1 Token / Step</b></td><td><b>Multi-Token Prediction (MTP)</b></td><td>A lightweight 1-layer draft head proposes 4 future tokens so the main model verifies 5 at once.</td><td>1 QSA+MoE draft layer (~2.6B); vLLM 28.3 → 43.0 tok/s</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: INTERACTIVE LABS ==================== -->
+    <section class="pane" id="tab-labs">
+      <h2>Interactive Mechanics Labs</h2>
+      <p style="color:var(--muted);max-width:90ch">
+        Manipulate each architectural mechanism directly to build intuition for what the math does and why it saves DRAM bandwidth on GB10.
+      </p>
+
+      <div class="grid-2">
+        <!-- LAB A: GDN -->
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <h3>Lab A · Gated DeltaNet (GDN) State Matrix</h3>
+            <span class="chip c-blue">36 of 48 Layers</span>
+          </div>
+          <p style="font-size:13px;color:var(--muted)">
+            GPT-2 keeps every past token forever. GDN keeps a fixed <code>128×128</code> FP32 matrix <b>S</b> per head (48 heads = <b>3.0 MiB/layer</b>) and updates it via two controls:
+            <b>decay</b> <i>e</i> ∈ (0, 1) fades old memories, while the <b>delta rule</b> <code>β(v − S·k̂)k̂ᵀ</code> first <em>erases</em> what <b>S</b> currently predicts for key <code>k̂</code> before writing <code>v</code>.
+          </p>
+          <div class="controls">
+            <label class="ctrl">Decay <i>e</i> (retain): <input type="range" id="gdn-decay" min="0.1" max="0.99" step="0.01" value="0.88"><code id="gdn-decay-v">0.88</code></label>
+            <label class="ctrl">Write <i>β</i>: <input type="range" id="gdn-beta" min="0.05" max="1.0" step="0.05" value="0.65"><code id="gdn-beta-v">0.65</code></label>
+            <button class="btn" id="gdn-step-btn">Write New Token Pair (k, v)</button>
+            <button class="btn" id="gdn-reset-btn">Reset State</button>
+          </div>
+          <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-top:8px">
+            <div>
+              <div style="font-size:11.5px;color:var(--dim);margin-bottom:4px">Live 8×8 slice of FP32 State Matrix <code>S</code> (step <span id="gdn-t">0</span>)</div>
+              <div class="mat-grid" id="gdn-mat"></div>
+            </div>
+            <div style="flex:1;min-width:190px;font-size:12.5px">
+              <div class="callout" style="margin:0 0 8px">
+                <code>S ← e·S + β·(v − S·k̂)·k̂ᵀ</code><br>
+                <code>o = RMSNorm(S·q̂) ⊙ σ(z)</code>
+              </div>
+              <div id="gdn-stats" style="color:var(--muted)"></div>
+              <div style="margin-top:8px;font-size:12px;color:var(--green)">
+                <strong>Fixed memory at ANY context:</strong> 36 layers × 3.0 MiB = <b>108 MiB</b> total FP32 state (+2.1 MiB conv state). At 256K tokens, dense attention KV would dwarf this!
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- LAB B: QSA -->
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <h3>Lab B · Qwen Sparse Attention (QSA) Micro-Block Indexer</h3>
+            <span class="chip c-purple">12 of 48 Layers</span>
+          </div>
+          <p style="font-size:13px;color:var(--muted)">
+            Linear state matrices can blur exact needle-in-a-haystack facts. Every 4th layer uses QSA: a lightweight indexer averages every <b>4 consecutive keys</b> into one micro-block,
+            scores blocks with 4 ReLU heads, and runs full attention on <b>at most 512 blocks (2,048 tokens) + ≤3 tail tokens = ≤2,051 tokens</b>.
+          </p>
+          <div class="controls">
+            <label class="ctrl">Context Length: <input type="range" id="qsa-ctx" min="1" max="8" step="1" value="5"><code id="qsa-ctx-v">32,768 tok</code></label>
+          </div>
+          <div style="font-size:11.5px;color:var(--dim)">Sampled view of micro-blocks (purple = selected top-512, green = current incomplete tail):</div>
+          <div class="qsa-blocks" id="qsa-blocks"></div>
+          <div id="qsa-metrics" style="margin-top:8px"></div>
+        </div>
+
+        <!-- LAB C: Hyper-Connections -->
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <h3>Lab C · 4-Stream Hyper-Connections (Gated Residual)</h3>
+            <span class="chip c-cyan">97 Mixers / Token</span>
+          </div>
+          <p style="font-size:13px;color:var(--muted)">
+            Instead of GPT-2's <code>x = x + f(x)</code>, Qwen3.8 maintains <b>4 parallel residual streams</b> (<code>4 × 2,560 = 10,240</code>).
+            Each mixer folds the previous block output into all 4 lanes via learned write gates <code>2·σ(inj[s]/4)</code>, then projects <code>10,240 → 320 → 10,240</code> to compute element-wise read gates that blend a fresh <code>2,560</code>-dim vector for the next block.
+          </p>
+          <div class="controls">
+            <label class="ctrl">Stream 0 inject: <input type="range" id="hc-s0" min="-4" max="4" step="0.2" value="1.6"><code id="hc-s0-v">1.20×</code></label>
+            <label class="ctrl">Stream 1 inject: <input type="range" id="hc-s1" min="-4" max="4" step="0.2" value="-1.2"><code id="hc-s1-v">0.85×</code></label>
+            <label class="ctrl">Stream 2 inject: <input type="range" id="hc-s2" min="-4" max="4" step="0.2" value="2.8"><code id="hc-s2-v">1.34×</code></label>
+            <label class="ctrl">Stream 3 inject: <input type="range" id="hc-s3" min="-4" max="4" step="0.2" value="0.0"><code id="hc-s3-v">1.00×</code></label>
+          </div>
+          <div id="hc-bars"></div>
+          <div class="callout" style="margin-top:10px;font-size:12.5px">
+            <strong>Why Sparkforge cares:</strong> 97 mixers × 13.2 MB = <b>1,283 MB/token</b> in BF16 (17.5% of the entire decode byte budget!). Packing the 97 down/inject matrices into lossless <b>BF12</b> cut 161 MB/token and saved <b>−0.50 ms/step</b>.
+          </div>
+        </div>
+
+        <!-- LAB D: MoE + PLE + BF12 -->
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <h3>Lab D · 512-Expert MoE &amp; Lossless BF12 Packing</h3>
+            <span class="chip c-pink">NVFP4 + MXFP8 + BF12</span>
+          </div>
+          <p style="font-size:13px;color:var(--muted)">
+            Each MoE layer holds <b>512 NVFP4 routed experts</b> (width 640). A BF16 softmax router wakes only <b>10 experts (1.95%)</b> + <b>1 gated MXFP8 shared expert</b>. Click to simulate routing a new token:
+          </p>
+          <div class="controls">
+            <button class="btn on" id="moe-roll">Route New Token (Top-10 / 512)</button>
+            <span id="moe-chosen" style="font:11.5px ui-monospace,monospace;color:var(--pink)"></span>
+          </div>
+          <div class="exp-grid" id="exp-grid"></div>
+          <hr style="border:none;border-top:1px solid var(--line);margin:14px 0">
+          <h3>How Sparkforge's Lossless BF12 Saves 25% Bandwidth (0-Bit Error)</h3>
+          <p style="font-size:12.5px;color:var(--muted)">
+            Neural weights in one row cluster tightly in magnitude—nearly all values fall within a 15-exponent window around a per-row base exponent.
+            BF12 stores each 16-bit BF16 weight as <b>1 byte (sign + 7-bit mantissa)</b> + a <b>4-bit exponent delta (0..14)</b>, reserving code <code>15</code> for a tiny exact escape table!
+          </p>
+          <div class="bit-strip">
+            <div class="bit s" title="Sign (1 bit)">S</div>
+            <div class="bit e" title="BF16 Exponent (8 bits)">E7</div><div class="bit e">E6</div><div class="bit e">E5</div><div class="bit e">E4</div>
+            <div class="bit e">E3</div><div class="bit e">E2</div><div class="bit e">E1</div><div class="bit e">E0</div>
+            <div class="bit m" title="Mantissa (7 bits)">M6</div><div class="bit m">M5</div><div class="bit m">M4</div><div class="bit m">M3</div>
+            <div class="bit m">M2</div><div class="bit m">M1</div><div class="bit m">M0</div>
+            <span style="align-self:center;margin:0 8px;color:var(--accent);font-weight:700">→</span>
+            <div class="bit s">S</div><div class="bit m" style="width:62px">M6..M0</div>
+            <div class="bit d" style="width:78px">ΔExp (4b)</div>
+          </div>
+          <div style="font-size:12px;color:var(--green)">
+            <b>16 bits → 12 bits</b> (+row base + rare escape table) · Reconstructed in registers with <b>bitwise identical</b> outputs to BF16 · Cuts <code>lm_head</code> (1,271 → 955.5 MB) and HC down (644 → 483 MB) = <b>−477 MB/token (−1.86 ms/step)</b>!
+          </div>
+        </div>
+      </div>
+
+      <!-- PLE Diagram -->
+      <div class="card">
+        <h3>Lab E · Off-GPU 51.2B N-Gram Per-Layer Embeddings (PLE) via Linux <code>io_uring</code></h3>
+        <div class="grid-3">
+          <div>
+            <div class="chip c-green" style="margin-bottom:6px">1. Polynomial N-Gram Hash</div>
+            <p style="font-size:13px;color:var(--muted)">
+              Takes the current token plus the previous 1 (2-gram) and 2 (3-gram) tokens, hashes with checkpoint <code>layer_multipliers</code> across <b>16 heads</b> (8× 2-gram, 8× 3-gram) modulo prime table sizes (~20M rows/head → 320M rows × 160d = <b>51.2B params</b>).
+            </p>
+          </div>
+          <div>
+            <div class="chip c-blue" style="margin-bottom:6px">2. Async <code>io_uring</code> Disk Gather</div>
+            <p style="font-size:13px;color:var(--muted)">
+              Instead of burning <b>28.8 GB</b> of GB10's 114 GiB unified memory on cold lookup tables, a dedicated CPU thread (<code>sparkforge-ple</code>) batches 16 NVFP4 reads (<b>16 × 90 B = 1,440 B</b>) via <code>io_uring</code> <em>while the GPU runs Layer 0</em>!
+            </p>
+          </div>
+          <div>
+            <div class="chip c-purple" style="margin-bottom:6px">3. Gated 3-Dilated Conv1d Inject</div>
+            <p style="font-size:13px;color:var(--muted)">
+              At Layer 1 (<code>ple_layer_ids: [2]</code>), dequantizes the 2,560-d vector, projects keys (10,240) and values (2,560), applies signed-sqrt sigmoid gating against the 4 residual streams, and folds a 4-tap, dilation-3 causal conv1d into all 4 streams.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: ROOFLINE ==================== -->
+    <section class="pane" id="tab-roofline">
+      <h2>GB10 (<code>sm_121a</code>) Multi-Precision Roofline &amp; Arithmetic Intensity</h2>
+      <p style="color:var(--muted);max-width:92ch">
+        Arithmetic Intensity (<b>AI = FLOPs ÷ Bytes</b>) tells you whether a kernel is bottlenecked by memory traffic (left of the ridge point) or Tensor Core math (right of the ridge).
+        Hover or click any kernel dot below to inspect its exact shape, AI, GB10 latency, and optimization strategy.
+      </p>
+
+      <div class="controls">
+        <button class="btn on" data-phase="ALL">All Phases (32 kernels)</button>
+        <button class="btn" data-phase="Decode (M=1)">Decode M=1 (15)</button>
+        <button class="btn" data-phase="Verify (M=5)">MTP Verify M=5 (5)</button>
+        <button class="btn" data-phase="Prefill (16K)">Prefill 16K (11)</button>
+        <label class="ctrl" style="margin-left:auto">
+          <input type="checkbox" id="toggle-273" checked> Show 273 GB/s nominal spec dashed line
+        </label>
+      </div>
+
+      <div class="split">
+        <div class="card" style="padding:10px">
+          <svg id="roofline-svg" viewBox="0 0 780 480" aria-label="Interactive GB10 Roofline Plot"></svg>
+        </div>
+
+        <div>
+          <div class="card" id="rf-inspector">
+            <h3 style="color:var(--accent)">Click a kernel on the roofline</h3>
+            <p style="color:var(--muted);font-size:13px">Select any circle (Decode M=1), diamond (Verify M=5), or square (Prefill 16K) to inspect exact FLOPs, bytes, arithmetic intensity, and GB10 tuning notes.</p>
+          </div>
+
+          <div class="card">
+            <h3>Why GB10 (<code>sm_121a</code>) ≠ Datacenter Blackwell (B200)</h3>
+            <div class="scroll" style="margin:6px 0 0">
+              <table>
+                <thead><tr><th>Hardware Spec</th><th>GB10 (DGX Spark)</th><th>Impact on Sparkforge Kernels</th></tr></thead>
+                <tbody>
+                  <tr><td><b>Compute Cap</b></td><td><code>sm_121a</code> (48 SMs)</td><td><code>a</code> suffix required for <code>kind::mxf4nvf4</code>; no <code>tcgen05</code>, no TMEM, no <code>wgmma</code>, no clusters &gt; 1.</td></tr>
+                  <tr><td><b>SMEM / Block</b></td><td>101,376 B (~99 KiB)</td><td>2 CTAs/SM requires ≤ ~49 KB/block; drops prefill GEMMs from 4 → 2–3 stages.</td></tr>
+                  <tr><td><b>Threads / SM</b></td><td>1,536 (48 warps)</td><td>Not 2,048! 64 regs/thr = 4 CTAs/SM (67%); 80 regs = 3 CTAs/SM (50%).</td></tr>
+                  <tr><td><b>Unified Memory</b></td><td>128 GB (114 GiB cap)</td><td>273 GB/s spec · <b>262.6 GB/s</b> measured peak · 24 MiB L2 · <code>MemAvailable</code> guard prevents freeze.</td></tr>
+                  <tr><td><b>Ridge Points</b></td><td>FP32 107 · TF32 218 · BF16 474 · MX8 948 · FP4 <b>1,896</b></td><td>All 5 compute peaks measured on spark-5! Even 16K NVFP4 MoE prefill (AI 413–977) is memory-bound.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout green">
+        <strong>Three Key Roofline Insights for the Capstone Report:</strong>
+        (1) Every <b>Decode M=1</b> kernel sits at <code>0.88–23.7 FLOPs/B</code>—up to <b>575× below</b> the NVFP4 ridge—so cutting weight bytes (BF12, NVFP4, MXFP8) and maximizing bytes-in-flight dominates, while CUDA cores beat Tensor Cores.
+        (2) <b>MTP Verify (M=5)</b> multiplies AI by <b>5×</b> (<code>4.9–9.7 FLOPs/B</code>) while staying deeply memory-bound, so verifying 5 tokens costs nearly the same time as 1 token (<code>lm_head</code>: 3.70 ms vs 3.84 ms!).
+        (3) At <b>16K Prefill</b>, dense MXFP8 TMA GEMMs cross the 948 ridge and run compute-bound at <b>173–175 TFLOPS (70% of peak)</b>, whereas NVFP4 routed MoE (AI 413–977 &lt; 1,896 ridge), <code>shared_down</code> (AI 557), and 4-stream Hyper-Connections (AI 142) remain <b>memory-bound</b> on GB10!
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: BUDGET & CATALOG ==================== -->
+    <section class="pane" id="tab-budget">
+      <h2>Decode Step Byte Budget, Benchmarks &amp; Kernel Catalog</h2>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Decode Byte Budget per Token (Batch 1, 4K Context)</h3>
+          <div class="controls">
+            <button class="btn on" id="bud-bf12">BF12 Auto + PDL (6.86 GB · 31.6 ms)</button>
+            <button class="btn" id="bud-bf16">BF16 Checkpoint (7.34 GB · 34.3 ms)</button>
+          </div>
+          <div id="budget-bars"></div>
+          <div id="budget-summary" style="font-size:12.5px;color:var(--muted);margin-top:10px"></div>
+        </div>
+
+        <div class="card">
+          <h3>Sparkforge vs. vLLM + b12x on GB10 (spark-5, 4K Context)</h3>
+          <div id="bench-bars"></div>
+          <div class="callout amber" style="margin-top:12px;font-size:12.5px">
+            <strong>Prefill Status:</strong> Sparkforge's 16K routed NVFP4 MoE prefill runs in <b>855 ms</b> across 48 layers (17.29 ms/layer) vs. vLLM b12x's <b>1,766 ms</b> (<b>2.39× faster/token</b>), and dense MXFP8 TMA GEMMs hit <b>163–179 TFLOPS</b>. GDN prefill (SHA-778) takes <b>126–129 ms</b> over 36 layers (vLLM's GDN core: <b>308 ms</b>) and QSA sparse prefill (SHA-757) <b>187 ms</b> over 12; both are one layer's time multiplied. Once the chunk runner (SHA-1361) calls them, target cold 16K TTFT is <b>&lt;1.5 s</b> vs. vLLM's <b>4.70 s</b>.
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Complete Sparkforge Kernel Catalog (32 Measured GB10 Kernels)</h3>
+        <div class="controls">
+          <button class="btn on" data-cat="ALL">All</button>
+          <button class="btn" data-cat="Decode (M=1)">Decode (M=1)</button>
+          <button class="btn" data-cat="Verify (M=5)">Verify (M=5)</button>
+          <button class="btn" data-cat="Prefill (16K)">Prefill (16K)</button>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Kernel</th>
+                <th>Phase</th>
+                <th>Precision</th>
+                <th>Shape / Dims</th>
+                <th class="num">Bytes/Call</th>
+                <th class="num">AI (F/B)</th>
+                <th class="num">Latency</th>
+                <th class="num">TFLOPS</th>
+                <th class="num">Eff. GB/s</th>
+                <th class="num">% Roof</th>
+                <th>Regime</th>
+              </tr>
+            </thead>
+            <tbody id="kernel-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Built from primary source measurements in <code>sparkforge</code> (HEAD <code>ddcbba7</code>, spark-5 GB10), <code>configs/qwen3.8-flash-next-nvfp4.json</code>, and <code>sparkforge-probes/SHA-778-gdn-prefill/tf32_peak.out</code>.
+    All five compute peaks—FP32 CUDA cores (28.0), TF32 (57.2), BF16 (124.5), MXFP8 (249), and NVFP4 (498 TFLOPS)—and streaming bandwidth (262.6 GB/s) are directly measured on GB10.
+  </footer>
+</div>
+
+<script>
+// ================= VERIFIED DATA FROM compute_roofline.py =================
+const GB10 = {
+  bw_nominal_gbs: 273.0, bw_peak_gbs: 262.6, bw_planner_gbs: 235.0,
+  peak_fp32_tflops: 28.0, peak_tf32_tflops: 57.2, peak_bf16_tflops: 124.5, peak_mxfp8_tflops: 249.0, peak_nvfp4_tflops: 498.0
+};
+
+const KERNELS = [
+  {id:"dec_lm_head_bf16",name:"gemv_lm_head (BF16)",phase:"Decode (M=1)",cat:"Output Head",prec:"BF16",shape:"1 × 248,320 × 2,560",calls:1,mb:1271.9,ai:1.00,us:5209.0,tf:0.244,gbs:244.2,pct:93.0,ridge:474.1,bound:"Memory-bound",note:"Clean-L2 isolated (SHA-1341); 5.34 ms in-graph",opt:"8 warps/CTA, activation staged in SMEM, __ldcs weight streaming"},
+  {id:"dec_lm_head_bf12",name:"gemv_lm_head (BF12 default)",phase:"Decode (M=1)",cat:"Output Head",prec:"BF12",shape:"1 × 248,320 × 2,560",calls:1,mb:956.0,ai:1.33,us:3839.0,tf:0.331,gbs:249.0,pct:94.8,ridge:474.1,bound:"Memory-bound",note:"Clean-L2 isolated; saves −1.43 ms/step end-to-end",opt:"Lossless 12-bit lane-ordered packing (1B mant+sign + 4-bit exp delta + side table); bitwise identical to BF16"},
+  {id:"dec_gdn_in",name:"gemv_gdn_in_proj (+conv1d)",phase:"Decode (M=1)",cat:"GDN Linear Attn",prec:"MXFP8",shape:"1 × 16,480 × 2,560",calls:36,mb:43.54,ai:1.94,us:166.9,tf:0.506,gbs:260.9,pct:99.4,ridge:948.2,bound:"Memory-bound",note:"Clean-L2 isolated (261 GB/s, 99.4% of peak!); 191.4 µs in-graph",opt:"Fuses qkv+z+a+b projections + 4-tap causal conv1d epilogue (zero extra BW cost); 1 row/warp"},
+  {id:"dec_gdn_out",name:"gemv_gdn_out_proj",phase:"Decode (M=1)",cat:"GDN Linear Attn",prec:"MXFP8",shape:"1 × 2,560 × 6,144",calls:36,mb:16.24,ai:1.94,us:69.4,tf:0.453,gbs:234.0,pct:89.1,ridge:948.2,bound:"Memory-bound",note:"Clean-L2 isolated (234 GB/s); 78.1 µs in-graph",opt:"MXFP8 W8A16 GEMV; 320 CTAs = 1.67 waves on 48 SMs (wave tail costs ~8%)"},
+  {id:"dec_qsa_in",name:"gemv_qsa_in_proj",phase:"Decode (M=1)",cat:"QSA Sparse Attn",prec:"MXFP8",shape:"1 × 13,952 × 2,560",calls:12,mb:36.86,ai:1.94,us:143.4,tf:0.498,gbs:257.1,pct:97.9,ridge:948.2,bound:"Memory-bound",note:"Clean-L2 isolated (257 GB/s); 160.0 µs in-graph",opt:"Fuses Q+gate (12,288), K (512), V (512), and Indexer QK (640) into one MXFP8 GEMV"},
+  {id:"dec_qsa_out",name:"gemv_qsa_o_proj",phase:"Decode (M=1)",cat:"QSA Sparse Attn",prec:"MXFP8",shape:"1 × 2,560 × 6,144",calls:12,mb:16.24,ai:1.94,us:69.4,tf:0.453,gbs:234.0,pct:89.1,ridge:948.2,bound:"Memory-bound",note:"Clean-L2 isolated (234 GB/s); 76.7 µs in-graph",opt:"MXFP8 W8A16 output projection for 24 Q heads × 256 dim"},
+  {id:"dec_gdn_rec",name:"gdn_recurrence",phase:"Decode (M=1)",cat:"GDN Linear Attn",prec:"FP32",shape:"48 heads × 128 × 128 state",calls:36,mb:6.29,ai:0.88,us:20.8,tf:0.265,gbs:302.5,pct:115.2,ridge:106.6,bound:"Memory-bound",note:"In-graph 20.8 µs (24 MiB L2 absorbs 3.15 MB state writes → 303 GB/s!); 23.4 µs cold NCU",opt:"48 CTAs (1/SM), 62 regs/thr, 0 spills; all 8 16B __ldcs loads issued before math; IEEE non-FTZ gate"},
+  {id:"dec_qsa_attn",name:"qsa_sparse_attention (2,051 tok)",phase:"Decode (M=1)",cat:"QSA Sparse Attn",prec:"FP8 KV",shape:"24Q / 2KV × 256d × 2,051 pos",calls:12,mb:2.12,ai:23.72,us:32.8,tf:1.537,gbs:64.8,pct:24.7,ridge:106.6,bound:"Memory-bound",note:"Isolated 32.8 µs; 42.0 µs in-graph (PR #82 cut 1,954 → 42 µs = 46× speedup!)",opt:"24 CTAs × 256 thr, 32 lane-groups of 8 lanes, 16B __ldg FP8 KV loads, zero per-pos __syncthreads"},
+  {id:"dec_qsa_idx_262k",name:"qsa_index_select (262K ctx)",phase:"Decode (M=1)",cat:"QSA Sparse Attn",prec:"BF16",shape:"4Q × 65,536 blocks × 128d",calls:12,mb:16.78,ai:4.00,us:135.0,tf:0.497,gbs:124.3,pct:47.3,ridge:106.6,bound:"Memory-bound",note:"Clean-L2 135 µs @ 262K (SHA-1319); 18.2 µs @ 4K, 35.9 µs @ 32K",opt:"96 CTAs (2/SM), 256-sample threshold filter + exact SMEM radix select, last-CTA merge"},
+  {id:"dec_moe_gu",name:"moe_mixed_gate_up (F9)",phase:"Decode (M=1)",cat:"MoE (512, top-10)",prec:"NVFP4+MXFP8",shape:"10×NVFP4 + 1×MXFP8 (1280×2560)",calls:48,mb:21.83,ai:3.30,us:103.8,tf:0.695,gbs:210.3,pct:80.1,ridge:1896.4,bound:"Memory-bound",note:"In-graph 103.8 µs/call (4.98 ms/step, 210 GB/s)",opt:"Fuses 10 routed NVFP4 experts + shared MXFP8 + SiLU + shared gate into 1 launch; 16K×64N lane-ordered packing"},
+  {id:"dec_moe_down",name:"moe_mixed_down (F9)",phase:"Decode (M=1)",cat:"MoE (512, top-10)",prec:"NVFP4+MXFP8",shape:"10×NVFP4 + 1×MXFP8 (2560×640)",calls:48,mb:10.92,ai:3.30,us:53.1,tf:0.679,gbs:205.7,pct:78.3,ridge:1896.4,bound:"Memory-bound",note:"In-graph 53.1 µs/call (2.55 ms/step, 206 GB/s); PDL overlap −0.28 ms",opt:"Fuses routed + shared down + weighted combine in last-arrival reduction; 64 regs (4 CTAs/SM)"},
+  {id:"dec_moe_router",name:"moe_router (512 exp top-10)",phase:"Decode (M=1)",cat:"MoE (512, top-10)",prec:"BF16",shape:"1 × 512 × 2,560",calls:48,mb:2.63,ai:1.00,us:17.1,tf:0.153,gbs:153.7,pct:58.5,ridge:474.1,bound:"Memory-bound",note:"In-graph 17.1 µs (154 GB/s); E6 cut top-k tail 2.21 → 0.45 µs",opt:"1 warp/expert row + 16-group max threshold filter + parallel top-10 rank"},
+  {id:"dec_hc_down_bf12",name:"gemv_hc_down_inject (BF12+PDL)",phase:"Decode (M=1)",cat:"Hyper-Connections",prec:"BF12",shape:"1 × 324 × 10,240",calls:96,mb:5.03,ai:1.32,us:20.2,tf:0.328,gbs:248.9,pct:94.8,ridge:474.1,bound:"Memory-bound",note:"PDL BF12 20.2 µs (249 GB/s); BF16 was 31.2 µs (saves −0.50 ms/step)",opt:"1 CTA (320 thr) per row; fuses residual combine + grouped Gemma RMSNorm + BF12 down/inject; PDL preload"},
+  {id:"dec_hc_up",name:"gemv_hc_up",phase:"Decode (M=1)",cat:"Hyper-Connections",prec:"BF16",shape:"1 × 10,240 × 320",calls:97,mb:6.58,ai:1.00,us:29.3,tf:0.224,gbs:224.4,pct:85.5,ridge:474.1,bound:"Memory-bound",note:"In-graph 29.3 µs (224 GB/s); 26.7 µs PDL-chained",opt:"Fuses scaled SiLU + up GEMV + sigmoid + gated 4-stream mean with gate logits kept in registers"},
+  {id:"dec_ple_k",name:"gemv_ple_key_proj",phase:"Decode (M=1)",cat:"PLE (N-gram)",prec:"BF16",shape:"1 × 10,240 × 2,560",calls:1,mb:52.45,ai:1.00,us:210.7,tf:0.249,gbs:249.0,pct:94.8,ridge:474.1,bound:"Memory-bound",note:"Clean-L2 isolated 210.7 µs (249 GB/s)",opt:"1 call/token at layer 1 after io_uring disk gather of 16 NVFP4 n-gram rows"},
+
+  {id:"m5_lm_head",name:"gemv_lm_head_m5 (BF12)",phase:"Verify (M=5)",cat:"Output Head",prec:"BF12",shape:"5 × 248,320 × 2,560",calls:1,mb:958.0,ai:6.64,us:3703.0,tf:1.717,gbs:258.7,pct:98.5,ridge:474.1,bound:"Memory-bound",note:"5 tokens in 3.70 ms vs 3.84 ms for 1 token (5× throughput, same DRAM sweep!)",opt:"CUDA-core width-5 register accumulator; bitwise-equal to M=1; 100–107% of M=1 weight GB/s"},
+  {id:"m5_gdn_in",name:"gemv_gdn_in_proj_m5",phase:"Verify (M=5)",cat:"GDN Linear Attn",prec:"MXFP8",shape:"5 × 16,480 × 2,560",calls:36,mb:43.70,ai:9.65,us:174.7,tf:2.415,gbs:250.1,pct:95.3,ridge:948.2,bound:"Memory-bound",note:"Only +4.7% latency over M=1 (166.9 µs) for 5 tokens!",opt:"CUDA-core width-5 beats mma.sync (98.9% vs 53.8% of M=1 rate); fixed K-split for bitwise invariance"},
+  {id:"m5_gdn_out",name:"gemv_gdn_out_proj_m5",phase:"Verify (M=5)",cat:"GDN Linear Attn",prec:"MXFP8",shape:"5 × 2,560 × 6,144",calls:36,mb:16.31,ai:9.65,us:75.4,tf:2.086,gbs:216.3,pct:82.4,ridge:948.2,bound:"Memory-bound",note:"+8.6% over M=1 for 5 tokens",opt:"Reads activations via L1/L2 instead of SMEM to keep ≥3 CTAs/SM occupancy (D4 win)"},
+  {id:"m5_qsa_in",name:"gemv_qsa_in_proj_m5",phase:"Verify (M=5)",cat:"QSA Sparse Attn",prec:"MXFP8",shape:"5 × 13,952 × 2,560",calls:12,mb:37.00,ai:9.65,us:147.9,tf:2.415,gbs:250.2,pct:95.3,ridge:948.2,bound:"Memory-bound",note:"+3.1% over M=1 for 5 tokens",opt:"Shape-invariant width-5 CUDA-core GEMV; reuses weights 5× in registers"},
+  {id:"m5_hc_up",name:"gemv_hc_up_m5",phase:"Verify (M=5)",cat:"Hyper-Connections",prec:"BF16",shape:"5 × 10,240 × 320",calls:97,mb:6.66,ai:4.92,us:32.8,tf:0.999,gbs:203.0,pct:77.3,ridge:474.1,bound:"Memory-bound",note:"+11% over M=1 for 5 tokens",opt:"5-token batch verify inside one weight sweep"},
+
+  {id:"pre_gdn_in",name:"gemm_gdn_in_proj (MXFP8 TMA)",phase:"Prefill (16K)",cat:"GDN Prefill GEMM",prec:"MXFP8",shape:"16,384 × 16,480 × 2,560",calls:36,mb:626.8,ai:2205.6,us:7936.0,tf:174.2,gbs:79.0,pct:70.0,ridge:948.2,bound:"Compute-bound",note:"174.2 TFLOPS (70% of 249 peak); beats b12x by 8% @ 4K",opt:"mma.sync kind::mxf8f6f4 m16n8k32, 128×128×64 tile, 2 TMA stages, 41 KB SMEM → 2 CTAs/SM, half-L2 N-swizzle"},
+  {id:"pre_qsa_in",name:"gemm_qsa_in_proj (MXFP8 TMA)",phase:"Prefill (16K)",cat:"QSA Prefill GEMM",prec:"MXFP8",shape:"16,384 × 13,952 × 2,560",calls:12,mb:537.3,ai:2178.4,us:6778.0,tf:172.7,gbs:79.3,pct:69.3,ridge:948.2,bound:"Compute-bound",note:"172.7 TFLOPS (69% of 249 peak)",opt:"Hardware block-scaled MXFP8 TMA GEMM; 128 regs, 0 spills, 2 CTAs/SM"},
+  {id:"pre_gdn_out",name:"gemm_gdn_out_proj (MXFP8 TMA)",phase:"Prefill (16K)",cat:"GDN Prefill GEMM",prec:"MXFP8",shape:"16,384 × 2,560 × 6,144",calls:36,mb:203.9,ai:2527.5,us:2937.0,tf:175.5,gbs:69.4,pct:70.5,ridge:948.2,bound:"Compute-bound",note:"175.5 TFLOPS (70.5% of 249 peak)",opt:"16-byte scale copies every 512 K (+7% win in SHA-1352); 2 CTAs/SM"},
+  {id:"pre_gdn_prefill",name:"gdn_prefill (TF32, 16-token blocks)",phase:"Prefill (16K)",cat:"GDN Prefill",prec:"TF32",shape:"16,384 × 48 heads × 128 × 128",calls:36,mb:747.6,ai:109.9,us:3510.0,tf:23.4,gbs:213.0,pct:81.1,ridge:217.8,bound:"Memory-bound",note:"3.49–3.58 ms/layer (126–129 ms for 36 layers, vs 308 ms for vLLM's GDN core); 80–82% of the DRAM floor",opt:"Convolution, norms, gates, recurrence and gated norm in one kernel; 16 tokens at a time, FP32 state held in registers"},
+  {id:"pre_shared_gu",name:"gemm_shared_gate_up (MXFP8 TMA)",phase:"Prefill (16K)",cat:"MoE Prefill",prec:"MXFP8",shape:"16,384 × 1,280 × 2,560",calls:48,mb:88.6,ai:1212.2,us:614.0,tf:174.9,gbs:144.3,pct:70.2,ridge:948.2,bound:"Compute-bound",note:"174.9 TFLOPS (70.2% of 249 peak); ready to replace 1,538 µs BF16 shared expert",opt:"128×128×64 TMA MXFP8 GEMM; 2 CTAs/SM"},
+  {id:"pre_shared_down",name:"gemm_shared_down (MXFP8 TMA)",phase:"Prefill (16K)",cat:"MoE Prefill",prec:"MXFP8",shape:"16,384 × 2,560 × 640",calls:48,mb:96.4,ai:557.0,us:479.0,tf:112.1,gbs:201.2,pct:76.6,ridge:948.2,bound:"Memory-bound",note:"112 TFLOPS (DRAM-capped by 83.9 MB BF16 output write!)",opt:"K=640 makes 83.9 MB BF16 output dominate traffic → AI=557 < 948 ridge (memory-bound!)"},
+  {id:"pre_moe_gu_fp4",name:"gemm_moe_gate_up_fp4 (W4A4)",phase:"Prefill (16K)",cat:"MoE Prefill",prec:"NVFP4",shape:"163,840 rows (436 exp) × 1280×2560",calls:48,mb:1098.6,ai:977.4,us:7983.0,tf:134.5,gbs:137.6,pct:52.4,ridge:1896.4,bound:"Memory-bound",note:"134.5 TFLOPS (AI=977 < 1,896 NVFP4 ridge → still memory-bound!)",opt:"mma.sync kind::mxf4nvf4 m16n8k64; reads decode packed layout directly (0 extra GB); 2 CTAs/SM, fused SiLU+requant"},
+  {id:"pre_moe_down_fp4",name:"gemm_moe_down_fp4 (W4A4)",phase:"Prefill (16K)",cat:"MoE Prefill",prec:"NVFP4",shape:"163,840 rows (436 exp) × 2560×640",calls:48,mb:1299.6,ai:413.1,us:8563.0,tf:62.7,gbs:151.8,pct:57.8,ridge:1896.4,bound:"Memory-bound",note:"62.7 TFLOPS; full routed layer 17.29 ms vs vLLM b12x 36.8 ms (2.39× faster/tok)",opt:"Non-returning red.relaxed.gpu.global.add.noftz.bf16x2 in half-L2 N-group order; 2 CTAs/SM"},
+  {id:"pre_ple_k",name:"gemm_ple_key_proj (BF16)",phase:"Prefill (16K)",cat:"PLE Prefill",prec:"BF16",shape:"16,384 × 10,240 × 2,560",calls:1,mb:471.9,ai:1820.4,us:11490.0,tf:74.8,gbs:41.1,pct:60.0,ridge:474.1,bound:"Compute-bound",note:"74.8 TFLOPS (60% of 124.5 BF16 peak)",opt:"128×256×32 BF16 mma.sync tile, 3 stages, 92 KB SMEM (1 CTA/SM under 99 KB limit)"},
+  {id:"pre_moe_router",name:"gemm_moe_router (BF16)",phase:"Prefill (16K)",cat:"MoE Prefill",prec:"BF16",shape:"16,384 × 512 × 2,560",calls:48,mb:120.1,ai:357.7,us:865.0,tf:49.7,gbs:138.8,pct:52.9,ridge:474.1,bound:"Memory-bound",note:"49.7 TFLOPS (AI=358 < 474 BF16 ridge)",opt:"BF16 input → FP32 logits for 512 experts across 16K tokens"},
+  {id:"pre_hc_mixer",name:"hc_prefill (combine+down+up)",phase:"Prefill (16K)",cat:"Hyper-Connections",prec:"BF16",shape:"16,384 × (324×10240 + 10240×320)",calls:96,mb:1523.1,ai:141.9,us:8630.0,tf:25.0,gbs:176.5,pct:67.2,ridge:474.1,bound:"Memory-bound",note:"8.4–8.9 ms/mixer (0.80–0.85 s for 96 mixers; mem floor 5.80 ms)",opt:"4-stream 10,240-wide activation traffic makes HC prefill memory-bound even at 16K!"},
+  {id:"pre_fa2_ref",name:"attn_prefill (FA-2, 8K ref)",phase:"Prefill (16K)",cat:"Attention Prefill",prec:"BF16",shape:"8,192 seq (Llama 8B FA-2 ref)",calls:1,mb:167.8,ai:3276.8,us:6872.0,tf:80.0,gbs:24.4,pct:64.3,ridge:474.1,bound:"Compute-bound",note:"80.0 TFLOPS @ 8K (85.3 TFLOPS w/ 192×64 tile); base for QSA SHA-757",opt:"FlashAttention-2 tiled in SMEM using BF16 mma.sync m16n8k16; deeply compute-bound"}
+];
+
+// ================= TABS =================
+function activateTab(name) {
+  const btn = document.querySelector(`.tab[data-tab="${name}"]`);
+  const pane = document.getElementById('tab-' + name);
+  if (!btn || !pane) return;
+  document.querySelectorAll('.tab').forEach(b => { b.classList.remove('on'); b.setAttribute('aria-selected','false'); });
+  document.querySelectorAll('.pane').forEach(p => p.classList.remove('on'));
+  btn.classList.add('on'); btn.setAttribute('aria-selected','true');
+  pane.classList.add('on');
+}
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    activateTab(btn.dataset.tab);
+    history.replaceState(null, '', '#' + btn.dataset.tab);
+  });
+});
+if (location.hash) activateTab(location.hash.slice(1));
+
+// ================= TAB 1: 48-LAYER MAP =================
+const strip = document.getElementById('layer-strip');
+const layerDetail = document.getElementById('layer-detail');
+const blocks = [
+  {id:'EMB', label:'EMB', sub:'248K', cls:'special', title:'Token Embedding (embed_tokens)',
+   desc:'Looks up 1 BF16 row of width 2,560 from the 248,320-token vocabulary table and broadcasts it across all 4 Hyper-Connection residual streams [4, 2560]. Untied from lm_head.',
+   gpt2:'GPT-2 adds a learned position vector here. Qwen3.8 does NOT add position embeddings here—position is injected via partial MRoPE inside QSA layers and causal conv/decay inside GDN layers.',
+   shapes:'In: token_id → Out: state [4, 2560] BF16 (20 KB)', prec:'BF16'},
+];
+for (let i = 0; i < 48; i++) {
+  const isQsa = (i % 4 === 3);
+  const isPle = (i === 1);
+  blocks.push({
+    id: 'L' + i,
+    label: 'L' + i,
+    sub: isPle ? 'PLE' : (isQsa ? 'QSA' : 'GDN'),
+    cls: isPle ? 'ple' : (isQsa ? 'qsa' : 'gdn'),
+    title: `Layer ${i}: ${isPle ? 'PLE N-Gram Inject + ' : ''}${isQsa ? 'Qwen Sparse Attention (QSA)' : 'Gated DeltaNet (GDN)'} + 512-Expert MoE`,
+    desc: isQsa
+      ? `Runs HC Mix → QSA Sparse Attention (24Q/2KV×256d, 4-token micro-block indexer selecting top-512 blocks = ≤2,051 tokens, FP8 KV cache, sigmoid gate) → HC Mix → Ultra-Sparse MoE (top-10/512 NVFP4 + 1 MXFP8 shared).`
+      : `${isPle ? 'FIRST injects the 51.2B off-GPU N-gram PLE table (16 rows gathered via io_uring while Layer 0 ran, projected + 3-dilated conv1d). THEN runs ' : 'Runs '}HC Mix → Gated DeltaNet (MXFP8 16,480×2,560 fused proj + 4-tap conv1d → 48×128×128 FP32 state update → sigmoid-gated RMSNorm → out_proj) → HC Mix → Ultra-Sparse MoE (top-10/512 NVFP4 + 1 MXFP8 shared).`,
+    gpt2: isQsa
+      ? 'Replaces GPT-2 dense multi-head attention with 12:1 GQA + 4-token micro-block sparse top-2048 retrieval + FP8 KV + 4-stream HC residual + 512-expert MoE.'
+      : 'Replaces GPT-2 quadratic attention completely with an O(1)-memory recurrent matrix state (3 MiB/layer) + 4-stream HC residual + 512-expert MoE.',
+    shapes: isQsa
+      ? 'HC [4,2560]→[2560] | qsa_in [13952,2560] MXFP8 | KV FP8 ≤2051 | MoE 10×(1280×2560+2560×640) NVFP4'
+      : 'HC [4,2560]→[2560] | gdn_in [16480,2560] MXFP8 | State 48×128×128 FP32 | MoE 10×NVFP4 + 1×MXFP8',
+    prec: isPle ? 'NVFP4 PLE + MXFP8 + NVFP4 + BF12 HC' : 'MXFP8 + NVFP4 + BF12 HC'
+  });
+}
+blocks.push(
+  {id:'HEAD', label:'HEAD', sub:'BF12', cls:'special', title:'Final HC Mix + Lossless BF12 lm_head + Sampler',
+   desc:'Final Hyper-Connection mixer folds Layer 47 MoE output into the 4 streams and reads the final 2,560-d vector. Untied lm_head [248320, 2560] projects to vocabulary logits in Sparkforge lossless BF12 (955.5 MB vs 1,271 MB, bitwise identical). Device-side argmax/Philox sampler keeps the whole step in one CUDA graph.',
+   gpt2:'GPT-2 ties embed and lm_head weights (50,257 vocab). Qwen3.8 unties a 5× larger 248,320 vocab—making lm_head 17% of total decode bytes until BF12 cuts 316 MB off it!',
+   shapes:'[248320, 2560] BF12 (955.5 MB) → argmax/Gumbel-max', prec:'BF12'},
+  {id:'MTP', label:'MTP', sub:'Draft', cls:'special', title:'Multi-Token Prediction (MTP) Draft Layer (~2.61B)',
+   desc:'1 standalone QSA + 512-expert MoE draft layer (W4A16_NVFP4 experts, BF16 QSA/HC) reusing the main embed_tokens and lm_head. Predicts k=4 lookahead tokens so the main model verifies 5 tokens in one memory sweep!',
+   gpt2:'GPT-2 has no speculation—1 full weight sweep produces strictly 1 token. MTP lifts vLLM on GB10 from 28.3 → 43.0 tok/s; Sparkforge width-M=5 verify kernels are already built.',
+   shapes:'1 QSA+MoE layer (~2.61B params) · Verifies M=5 tokens at ~1× M=1 cost', prec:'W4A16_NVFP4 + BF16'}
+);
+
+function selectBlock(idx) {
+  strip.querySelectorAll('.lbox').forEach((el, i) => el.classList.toggle('sel', i === idx));
+  const b = blocks[idx];
+  layerDetail.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+      <strong>${b.title}</strong>
+      <span class="chip c-cyan">${b.prec}</span>
+    </div>
+    <p style="font-size:13px;margin-bottom:8px">${b.desc}</p>
+    <div style="font-size:12px;color:#93c5fd;margin-bottom:6px"><strong>Tensor flow:</strong> <code>${b.shapes}</code></div>
+    <div style="font-size:12.5px;color:#fde68a;background:#1d1911;border-left:2px solid var(--amber);padding:6px 10px;border-radius:0 6px 6px 0">
+      <strong>Compared to GPT-2:</strong> ${b.gpt2}
+    </div>
+  `;
+}
+blocks.forEach((b, idx) => {
+  const d = document.createElement('div');
+  d.className = 'lbox ' + b.cls;
+  d.innerHTML = `${b.label}<small>${b.sub}</small>`;
+  d.addEventListener('click', () => selectBlock(idx));
+  strip.appendChild(d);
+});
+selectBlock(4); // highlight Layer 3 (first QSA) or Layer 1
+
+// ================= TAB 1: TOKEN STEPPER =================
+const STEPS = [
+  {name:'1. Embed', shape:'token_id → state [4, 2560] BF16', bytes:'5 KB read', prec:'BF16',
+   what:'Looks up the token vector [2560] and copies it to all 4 Hyper-Connection residual lanes. Simultaneously, the host thread sparkforge-ple hashes the recent 2-gram & 3-gram tokens and starts 16 async io_uring NVMe reads.',
+   gpt2:'GPT-2 looks up 1 vector + 1 learned position vector. No 4-lane broadcast, no background disk prefetch.'},
+  {name:'2. Layer 0 (GDN+MoE)', shape:'[4,2560] → GDN → MoE → [4,2560]', bytes:'~132 MB', prec:'MXFP8 + NVFP4 + BF12',
+   what:'While Layer 0 runs on the GPU, the CPU finishes the 16×90 B = 1,440 B PLE disk gather in parallel so it arrives with near-zero stall before Layer 1.',
+   gpt2:'GPT-2 runs synchronous dense attention + dense MLP on a single GPU stream.'},
+  {name:'3. Layer 1 PLE Inject', shape:'16×160 NVFP4 → [2560] → conv1d → [4,2560]', bytes:'65.5 MB projs + 1.4 KB table', prec:'NVFP4 + BF16',
+   what:'Dequantizes 16 n-gram heads into a 2,560-d phrase memory vector, projects key [10240] and value [2560], gates each stream with signed-sqrt sigmoid, runs a 3-token-dilated 4-tap conv1d, and adds it into the 4 residual streams.',
+   gpt2:'Completely new—gives Qwen3.8 51.2B extra factual/phrase parameters at almost zero GPU RAM cost.'},
+  {name:'4. HC Mixer (Pre-Attn)', shape:'state [4,2560] + prev_block [2560] → in [2560]', bytes:'11.6 MB (BF12 down + BF16 up)', prec:'BF12 + BF16',
+   what:'Fuses pending previous-block write-back (2·σ(inj/4)), grouped Gemma RMSNorm per stream, BF12 down+inject GEMV [324, 10240], and BF16 up GEMV [10240, 320] + gated 4-stream mean.',
+   gpt2:'Replaces GPT-2’s trivial x = x + block_out and LayerNorm with dynamic 4-lane routing.'},
+  {name:'5a. GDN Block (36×)', shape:'[2560] → [16480] → 48×128×128 state → [2560]', bytes:'66.0 MB/layer (incl. 6.3 MB state R+W)', prec:'MXFP8 + FP32 state',
+   what:'One fused MXFP8 GEMV produces q, k, v, z, a, b + 4-tap causal conv1d. Then gdn_recurrence decays each head’s 128×128 FP32 state, erases old k-prediction, writes new v, queries with q, and gates with σ(z).',
+   gpt2:'Replaces 75% of attention layers with constant-memory recurrence—no KV cache growth!'},
+  {name:'5b. QSA Block (12×)', shape:'[2560] → [13952] → Top-512 blks → [2560]', bytes:'55.2 MB/layer + ≤2.1 MB KV', prec:'MXFP8 + FP8 KV',
+   what:'Fused MXFP8 GEMV makes Q+gate, K, V, and Indexer QK. Indexer pools every 4 keys into a micro-block, picks top-512 blocks (≤2,051 tokens), and runs 24Q:2KV FP8 sparse attention with partial 25% MRoPE and σ(gate).',
+   gpt2:'Instead of attending to all 256,000 tokens, QSA reads at most 2,051 tokens—keeping latency flat from 4K to 32K+!'},
+  {name:'6. HC Mixer (Pre-MoE)', shape:'state [4,2560] + attn_out [2560] → in [2560]', bytes:'11.6 MB (BF12 down + BF16 up)', prec:'BF12 + BF16',
+   what:'Folds the GDN or QSA block output into the 4 residual streams and produces a fresh 2,560-d vector tailored for the MoE router and experts.',
+   gpt2:'Second residual + norm boundary inside a transformer layer.'},
+  {name:'7. 512-Expert MoE (48×)', shape:'[2560] → Top-10×640 + Shared 640 → [2560]', bytes:'35.3 MB/layer (1.70 GB/tok total)', prec:'BF16 + NVFP4 + MXFP8',
+   what:'3 fused launches (F9): (1) BF16 router picks top-10 of 512 experts via softmax, (2) moe_mixed_gate_up fuses 10 NVFP4 routed + 1 MXFP8 shared + SiLU + shared gate, (3) moe_mixed_down combines all 11 outputs.',
+   gpt2:'GPT-2 runs one dense MLP (100% weights active). Qwen3.8 stores 120.8B expert weights but reads only 2.36B/token!'},
+  {name:'8. Final HC + BF12 Head', shape:'[4,2560] → [2560] → logits [248320]', bytes:'967 MB (saves 316 MB vs BF16)', prec:'BF12',
+   what:'Final mixer reads the output representation; gemv_lm_head unpacks lossless 12-bit weights in registers to compute all 248,320 vocabulary logits with bitwise BF16 fidelity.',
+   gpt2:'Same matrix-vector multiply as GPT-2’s unembedding, but untied, 5× larger vocab, and lossless-12-bit packed.'},
+  {name:'9. Device Sampler', shape:'logits [248320] → next_token_id', bytes:'0.5 MB', prec:'BF16',
+   what:'Greedy argmax_advance (20.6 µs) or Philox Gumbel-max runs directly on the GPU and advances the position counter—so all 525 kernels execute inside ONE single CUDA Graph with zero CPU round-trips!',
+   gpt2:'Classic PyTorch loops sync CPU↔GPU every token, adding milliseconds of launch overhead.'}
+];
+let curStep = 0;
+const pillsEl = document.getElementById('step-pills');
+const stepBody = document.getElementById('step-body');
+const stepCtr = document.getElementById('step-counter');
+function renderStep() {
+  stepCtr.textContent = `Stage ${curStep + 1} / ${STEPS.length}`;
+  pillsEl.querySelectorAll('.spill').forEach((p, i) => p.classList.toggle('on', i === curStep));
+  const s = STEPS[curStep];
+  stepBody.innerHTML = `
+    <div style="background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:12px 14px">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+        <strong style="color:var(--accent)">${s.name}</strong>
+        <span class="chip c-blue">${s.prec}</span>
+      </div>
+      <p style="font-size:13px">${s.what}</p>
+      <div style="font-size:12px;color:var(--muted)"><b>Shapes:</b> <code>${s.shape}</code> · <b>Traffic:</b> <code>${s.bytes}</code></div>
+    </div>
+    <div style="background:#1c1710;border:1px solid #4d3b1d;border-radius:8px;padding:12px 14px">
+      <strong style="color:var(--amber);display:block;margin-bottom:6px">How this differs from GPT-2</strong>
+      <p style="font-size:13px;color:#f7e4c5;margin:0">${s.gpt2}</p>
+    </div>
+  `;
+}
+STEPS.forEach((s, i) => {
+  const b = document.createElement('button');
+  b.className = 'spill'; b.textContent = s.name;
+  b.addEventListener('click', () => { curStep = i; renderStep(); });
+  pillsEl.appendChild(b);
+});
+document.getElementById('step-prev').addEventListener('click', () => { curStep = (curStep - 1 + STEPS.length) % STEPS.length; renderStep(); });
+document.getElementById('step-next').addEventListener('click', () => { curStep = (curStep + 1) % STEPS.length; renderStep(); });
+renderStep();
+
+// ================= TAB 2: LAB A (GDN) =================
+let gdnS = Array.from({length: 64}, (_, i) => (i % 9 === 0 ? 0.65 : 0.08 * Math.sin(i * 1.7)));
+let gdnT = 0;
+function renderGdn() {
+  const el = document.getElementById('gdn-mat');
+  document.getElementById('gdn-t').textContent = gdnT;
+  el.innerHTML = '';
+  let frob = 0;
+  gdnS.forEach(v => {
+    frob += v * v;
+    const c = document.createElement('div');
+    c.className = 'mat-cell';
+    const mag = Math.min(1, Math.abs(v));
+    c.style.background = v >= 0
+      ? `rgba(56, 189, 248, ${(0.18 + 0.82 * mag).toFixed(2)})`
+      : `rgba(244, 114, 182, ${(0.18 + 0.82 * mag).toFixed(2)})`;
+    c.style.color = mag > 0.45 ? '#08101a' : '#dbeafe';
+    c.textContent = v.toFixed(1);
+    el.appendChild(c);
+  });
+  const e = parseFloat(document.getElementById('gdn-decay').value);
+  const beta = parseFloat(document.getElementById('gdn-beta').value);
+  document.getElementById('gdn-decay-v').textContent = e.toFixed(2);
+  document.getElementById('gdn-beta-v').textContent = beta.toFixed(2);
+  document.getElementById('gdn-stats').innerHTML =
+    `State energy ‖S‖<sub>F</sub> = <code>${Math.sqrt(frob).toFixed(2)}</code> · Half-life ≈ <code>${Math.round(Math.log(0.5)/Math.log(e))}</code> tokens.`;
+}
+document.getElementById('gdn-decay').addEventListener('input', renderGdn);
+document.getElementById('gdn-beta').addEventListener('input', renderGdn);
+document.getElementById('gdn-step-btn').addEventListener('click', () => {
+  const e = parseFloat(document.getElementById('gdn-decay').value);
+  const beta = parseFloat(document.getElementById('gdn-beta').value);
+  gdnT++;
+  // Unit-norm pseudo key & value for 8x8 toy state
+  const k = Array.from({length: 8}, (_, j) => Math.cos(gdnT * 1.3 + j * 0.9));
+  const kn = Math.hypot(...k);
+  const kh = k.map(x => x / kn);
+  const v = Array.from({length: 8}, (_, i) => Math.sin(gdnT * 2.1 + i * 0.7));
+  // Decay S <- e * S
+  gdnS = gdnS.map(x => x * e);
+  // Predict S*kh, compute delta = v - S*kh, update S += beta * delta * kh^T
+  for (let r = 0; r < 8; r++) {
+    let pred = 0;
+    for (let c = 0; c < 8; c++) pred += gdnS[r * 8 + c] * kh[c];
+    const delta = v[r] - pred;
+    for (let c = 0; c < 8; c++) gdnS[r * 8 + c] += beta * delta * kh[c];
+  }
+  renderGdn();
+});
+document.getElementById('gdn-reset-btn').addEventListener('click', () => {
+  gdnT = 0;
+  gdnS = Array.from({length: 64}, (_, i) => (i % 9 === 0 ? 0.65 : 0.08 * Math.sin(i * 1.7)));
+  renderGdn();
+});
+renderGdn();
+
+// ================= TAB 2: LAB B (QSA) =================
+const CTX_LEVELS = [2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144];
+function renderQsa() {
+  const ctx = CTX_LEVELS[parseInt(document.getElementById('qsa-ctx').value, 10) - 1];
+  document.getElementById('qsa-ctx-v').textContent = ctx.toLocaleString() + ' tok';
+  const totalBlocks = Math.floor(ctx / 4);
+  const selBlocks = Math.min(512, totalBlocks);
+  const attendedTok = selBlocks * 4 + 3; // worst-case 3 tail tokens
+  const kvReadMB = (12 * 2 * 2 * attendedTok * 256 * 1) / 1e6;
+  const denseKvMB = (12 * 2 * 2 * ctx * 256 * 1) / 1e6;
+  const idxScanMB = (12 * totalBlocks * 128 * 2) / 1e6;
+  const totalQsaMB = kvReadMB + idxScanMB;
+  const savings = denseKvMB / totalQsaMB;
+
+  const grid = document.getElementById('qsa-blocks');
+  grid.innerHTML = '';
+  const showN = 64;
+  const hitCount = Math.max(2, Math.round((selBlocks / totalBlocks) * (showN - 1)));
+  for (let i = 0; i < showN; i++) {
+    const b = document.createElement('div');
+    if (i === showN - 1) b.className = 'qblk tail';
+    else {
+      // deterministic pseudo-random selection matching hit ratio
+      const score = ((i * 37 + 13) % (showN - 1));
+      b.className = 'qblk' + (score < hitCount ? ' hit' : '');
+    }
+    grid.appendChild(b);
+  }
+  document.getElementById('qsa-metrics').innerHTML = `
+    <div class="barrow"><span>QSA Main KV Read</span><div class="track"><div class="fill" style="width:${Math.min(100, (kvReadMB/3220)*100+4)}%;background:var(--purple)"></div></div><span><b>${kvReadMB.toFixed(1)} MB</b> (cap!)</span></div>
+    <div class="barrow"><span>QSA Indexer Scan</span><div class="track"><div class="fill" style="width:${Math.min(100, (idxScanMB/3220)*100+1.5)}%;background:var(--blue)"></div></div><span>${idxScanMB.toFixed(1)} MB</span></div>
+    <div class="barrow"><span>If Dense (12L FP8 KV)</span><div class="track"><div class="fill" style="width:${Math.min(100, (denseKvMB/3220)*100)}%;background:var(--red)"></div></div><span>${denseKvMB.toFixed(1)} MB</span></div>
+    <div style="font-size:12px;color:var(--muted);margin-top:6px">
+      Blocks: <code>${totalBlocks.toLocaleString()}</code> → Selected: <code>${selBlocks}</code> (≤${attendedTok.toLocaleString()} tok) · Traffic reduction at ${ctx.toLocaleString()} ctx: <b style="color:var(--green)">${savings.toFixed(1)}× less than dense 12L KV</b> (and 48L GPT-2 BF16 KV would be <b>${(denseKvMB*8).toFixed(0)} MB</b>!).
+    </div>
+  `;
+}
+document.getElementById('qsa-ctx').addEventListener('input', renderQsa);
+renderQsa();
+
+// ================= TAB 2: LAB C (HYPER-CONNECTIONS) =================
+const HC_COLS = ['var(--blue)', 'var(--cyan)', 'var(--purple)', 'var(--pink)'];
+function renderHc() {
+  const vals = [0,1,2,3].map(i => parseFloat(document.getElementById('hc-s'+i).value));
+  const weights = vals.map(v => 2 / (1 + Math.exp(-v / 4)));
+  vals.forEach((_, i) => document.getElementById('hc-s'+i+'-v').textContent = weights[i].toFixed(2) + '×');
+  document.getElementById('hc-bars').innerHTML = weights.map((w, i) => `
+    <div class="barrow">
+      <span>Stream ${i} (2,560-d)</span>
+      <div class="track"><div class="fill" style="width:${(w/2)*100}%;background:${HC_COLS[i]}"></div></div>
+      <span><code>+ ${w.toFixed(2)} · block</code></span>
+    </div>
+  `).join('');
+}
+[0,1,2,3].forEach(i => document.getElementById('hc-s'+i).addEventListener('input', renderHc));
+renderHc();
+
+// ================= TAB 2: LAB D (512-EXPERT MOE) =================
+const expGrid = document.getElementById('exp-grid');
+const expCells = [];
+for (let i = 0; i < 512; i++) {
+  const d = document.createElement('div');
+  d.className = 'ex-cell';
+  d.title = 'Expert #' + i;
+  expGrid.appendChild(d);
+  expCells.push(d);
+}
+function rollMoe() {
+  expCells.forEach(c => c.classList.remove('on'));
+  const picked = new Set();
+  while (picked.size < 10) picked.add(Math.floor(Math.random() * 512));
+  const sorted = [...picked].sort((a,b) => a - b);
+  sorted.forEach(id => expCells[id].classList.add('on'));
+  document.getElementById('moe-chosen').textContent = 'Active: [' + sorted.join(', ') + '] + Shared';
+}
+document.getElementById('moe-roll').addEventListener('click', rollMoe);
+rollMoe();
+
+// ================= TAB 3: INTERACTIVE ROOFLINE =================
+let rfPhase = 'ALL';
+let selectedKernelId = 'pre_moe_gu_fp4';
+const rfSvg = document.getElementById('roofline-svg');
+const rfInsp = document.getElementById('rf-inspector');
+
+function inspectKernel(k) {
+  selectedKernelId = k.id;
+  const badge = k.bound === 'Compute-bound'
+    ? '<span class="chip c-green">Compute-bound</span>'
+    : '<span class="chip c-blue">Memory-bound</span>';
+  rfInsp.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+      <h3 style="margin:0;color:var(--accent)">${k.name}</h3>
+      <div><span class="chip c-purple">${k.prec}</span> ${badge}</div>
+    </div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:8px">
+      <b>Phase:</b> ${k.phase} · <b>Shape:</b> <code>${k.shape}</code> · <b>Calls/tok:</b> ${k.calls}
+    </div>
+    <div class="grid-3" style="gap:8px;margin-bottom:10px">
+      <div style="background:var(--panel2);padding:8px 10px;border-radius:7px;border:1px solid var(--line)">
+        <div style="font-size:10.5px;color:var(--dim)">ARITHMETIC INTENSITY</div>
+        <div style="font-size:17px;font-weight:700;color:var(--ink)">${k.ai} <span style="font-size:11px;color:var(--muted)">FLOPs/B</span></div>
+        <div style="font-size:10.5px;color:var(--dim)">Ridge: ${k.ridge} F/B</div>
+      </div>
+      <div style="background:var(--panel2);padding:8px 10px;border-radius:7px;border:1px solid var(--line)">
+        <div style="font-size:10.5px;color:var(--dim)">MEASURED ON GB10</div>
+        <div style="font-size:17px;font-weight:700;color:var(--green)">${k.us >= 1000 ? (k.us/1000).toFixed(2)+' ms' : k.us.toFixed(1)+' µs'}</div>
+        <div style="font-size:10.5px;color:var(--dim)">${k.mb.toFixed(1)} MB/call</div>
+      </div>
+      <div style="background:var(--panel2);padding:8px 10px;border-radius:7px;border:1px solid var(--line)">
+        <div style="font-size:10.5px;color:var(--dim)">THROUGHPUT</div>
+        <div style="font-size:17px;font-weight:700;color:var(--amber)">${k.tf >= 10 ? k.tf.toFixed(1) : k.tf.toFixed(3)} <span style="font-size:11px;color:var(--muted)">TF</span></div>
+        <div style="font-size:10.5px;color:var(--dim)">${k.gbs.toFixed(1)} GB/s (${k.pct}% roof)</div>
+      </div>
+    </div>
+    <p style="font-size:12.5px;margin-bottom:6px"><b>GB10 measurement:</b> ${k.note}</p>
+    <p style="font-size:12.5px;color:#bbf7d0;margin:0"><b>Optimization:</b> ${k.opt}</p>
+  `;
+  drawRoofline();
+}
+
+function drawRoofline() {
+  const W = 780, H = 480, ML = 64, MR = 24, MT = 32, MB = 54;
+  const PW = W - ML - MR, PH = H - MT - MB;
+  const AI_MIN = 0.5, AI_MAX = 5000, TF_MIN = 0.08, TF_MAX = 700;
+  const sx = ai => ML + (Math.log10(ai) - Math.log10(AI_MIN)) / (Math.log10(AI_MAX) - Math.log10(AI_MIN)) * PW;
+  const sy = tf => MT + PH - (Math.log10(tf) - Math.log10(TF_MIN)) / (Math.log10(TF_MAX) - Math.log10(TF_MIN)) * PH;
+  const rpath = (bw, peak) => {
+    const ridge = (peak * 1000) / bw;
+    const ai0 = Math.max(AI_MIN, (TF_MIN * 1000) / bw);
+    const tf0 = (ai0 * bw) / 1000;
+    return {d: `M${sx(ai0).toFixed(1)},${sy(tf0).toFixed(1)} L${sx(ridge).toFixed(1)},${sy(peak).toFixed(1)} L${sx(AI_MAX).toFixed(1)},${sy(peak).toFixed(1)}`, ridge};
+  };
+
+  let out = `<rect width="${W}" height="${H}" rx="8" fill="#0b1018"/>`;
+  // Grid
+  [0.5,1,2,5,10,20,50,100,200,500,1000,2000,5000].forEach(x => {
+    const px = sx(x).toFixed(1);
+    out += `<line x1="${px}" y1="${MT}" x2="${px}" y2="${MT+PH}" stroke="#1a2436" stroke-width="1"/>`;
+    if ([1,2,5,10,50,100,500,1000,2000,5000].includes(x))
+      out += `<text x="${px}" y="${MT+PH+17}" text-anchor="middle" fill="#8b9db5" font-size="10.5">${x}</text>`;
+  });
+  [0.1,0.2,0.5,1,2,5,10,20,50,100,200,500].forEach(y => {
+    const py = sy(y).toFixed(1);
+    out += `<line x1="${ML}" y1="${py}" x2="${ML+PW}" y2="${py}" stroke="#1a2436" stroke-width="1"/>`;
+    out += `<text x="${ML-8}" y="${(parseFloat(py)+3.5).toFixed(1)}" text-anchor="end" fill="#8b9db5" font-size="10.5">${y}</text>`;
+  });
+  // Axes
+  out += `<line x1="${ML}" y1="${MT}" x2="${ML}" y2="${MT+PH}" stroke="#475569" stroke-width="1.3"/>`;
+  out += `<line x1="${ML}" y1="${MT+PH}" x2="${ML+PW}" y2="${MT+PH}" stroke="#475569" stroke-width="1.3"/>`;
+  out += `<text x="${ML+PW/2}" y="${H-12}" text-anchor="middle" fill="#cbd5e1" font-size="12" font-weight="600">Arithmetic Intensity (FLOPs / Byte)</text>`;
+  out += `<text x="18" y="${MT+PH/2}" text-anchor="middle" transform="rotate(-90 18 ${MT+PH/2})" fill="#cbd5e1" font-size="12" font-weight="600">Achieved Throughput (TFLOPS)</text>`;
+
+  // 273 GB/s nominal
+  if (document.getElementById('toggle-273').checked) {
+    const p273 = rpath(273.0, 498.0);
+    out += `<path d="${p273.d}" fill="none" stroke="#64748b" stroke-width="1.2" stroke-dasharray="5,4"/>`;
+  }
+  // Roofs at 262.6 GB/s measured peak
+  [
+    ['NVFP4 498 TF (ridge 1,896)', 498.0, '#f472b6', false],
+    ['MXFP8 249 TF (ridge 948)', 249.0, '#a78bfa', false],
+    ['BF16 124.5 TF (ridge 474)', 124.5, '#38bdf8', false],
+    ['TF32 57.2 TF (ridge 218)', 57.2, '#22d3ee', true],
+    ['FP32 CUDA 28.0 TF (ridge 107)', 28.0, '#94a3b8', true]
+  ].forEach(([lbl, pk, col, dash]) => {
+    const r = rpath(262.6, pk);
+    out += `<path d="${r.d}" fill="none" stroke="${col}" stroke-width="2" ${dash?'stroke-dasharray="4,4"':''}/>`;
+    out += `<circle cx="${sx(r.ridge).toFixed(1)}" cy="${sy(pk).toFixed(1)}" r="3.2" fill="${col}"/>`;
+    out += `<text x="${sx(AI_MAX)-4}" y="${(sy(pk)-5).toFixed(1)}" text-anchor="end" fill="${col}" font-size="10" font-weight="600">${lbl}</text>`;
+  });
+  out += `<text x="${sx(3.2).toFixed(1)}" y="${sy(1.3).toFixed(1)}" transform="rotate(-35 ${sx(3.2).toFixed(1)} ${sy(1.3).toFixed(1)})" fill="#cbd5e1" font-size="10">262.6 GB/s measured peak</text>`;
+  // Legend
+  out += `<rect x="${ML+10}" y="${MT+PH-52}" width="248" height="44" rx="6" fill="#111827" stroke="#263448"/>`;
+  out += `<circle cx="${ML+24}" cy="${MT+PH-38}" r="4.5" fill="#38bdf8"/><text x="${ML+34}" y="${MT+PH-34.5}" fill="#dbeafe" font-size="10">Decode M=1 (memory-bound)</text>`;
+  out += `<polygon points="${ML+24},${MT+PH-26} ${ML+29},${MT+PH-21} ${ML+24},${MT+PH-16} ${ML+19},${MT+PH-21}" fill="#f59e0b"/><text x="${ML+34}" y="${MT+PH-17.5}" fill="#fde68a" font-size="10">Verify M=5 · </text>`;
+  out += `<rect x="${ML+103}" y="${MT+PH-25}" width="8" height="8" rx="1.5" fill="#22c55e"/><text x="${ML+116}" y="${MT+PH-17.5}" fill="#bbf7d0" font-size="10">Prefill 16K</text>`;
+
+  // Points
+  const list = rfPhase === 'ALL' ? KERNELS : KERNELS.filter(k => k.phase === rfPhase);
+  list.forEach(k => {
+    const x = sx(k.ai), y = sy(k.tf);
+    const col = k.phase === 'Decode (M=1)' ? '#38bdf8' : (k.phase === 'Verify (M=5)' ? '#f59e0b' : '#22c55e');
+    const isSel = k.id === selectedKernelId;
+    const sw = isSel ? 2.5 : 1.2;
+    const st = isSel ? '#ffffff' : '#0b1018';
+    if (k.phase === 'Decode (M=1)') {
+      out += `<circle class="rf-pt" data-id="${k.id}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isSel?7.5:5.2}" fill="${col}" stroke="${st}" stroke-width="${sw}"><title>${k.name}: AI=${k.ai}, ${k.tf} TF (${k.gbs} GB/s)</title></circle>`;
+    } else if (k.phase === 'Verify (M=5)') {
+      const r = isSel ? 8.2 : 6;
+      out += `<polygon class="rf-pt" data-id="${k.id}" points="${x.toFixed(1)},${(y-r).toFixed(1)} ${(x+r).toFixed(1)},${y.toFixed(1)} ${x.toFixed(1)},${(y+r).toFixed(1)} ${(x-r).toFixed(1)},${y.toFixed(1)}" fill="${col}" stroke="${st}" stroke-width="${sw}"><title>${k.name}: AI=${k.ai}, ${k.tf} TF</title></polygon>`;
+    } else {
+      const r = isSel ? 6.5 : 4.8;
+      out += `<rect class="rf-pt" data-id="${k.id}" x="${(x-r).toFixed(1)}" y="${(y-r).toFixed(1)}" width="${(2*r).toFixed(1)}" height="${(2*r).toFixed(1)}" rx="1.5" fill="${col}" stroke="${st}" stroke-width="${sw}"><title>${k.name}: AI=${k.ai}, ${k.tf} TF</title></rect>`;
+    }
+    if (isSel) {
+      const anchor = x > W * 0.65 ? 'end' : 'start';
+      const dx = anchor === 'end' ? -10 : 10;
+      out += `<text x="${(x+dx).toFixed(1)}" y="${(y-9).toFixed(1)}" text-anchor="${anchor}" fill="#fff" font-size="11" font-weight="700">${k.name}</text>`;
+    }
+  });
+  rfSvg.innerHTML = out;
+  rfSvg.querySelectorAll('.rf-pt').forEach(pt => {
+    pt.addEventListener('click', () => {
+      const found = KERNELS.find(k => k.id === pt.dataset.id);
+      if (found) inspectKernel(found);
+    });
+  });
+}
+
+document.querySelectorAll('[data-phase]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-phase]').forEach(b => b.classList.remove('on'));
+    btn.classList.add('on');
+    rfPhase = btn.dataset.phase;
+    drawRoofline();
+  });
+});
+document.getElementById('toggle-273').addEventListener('change', drawRoofline);
+inspectKernel(KERNELS.find(k => k.id === selectedKernelId));
+
+// ================= TAB 4: BUDGET & BENCHMARKS & TABLE =================
+const BUDGETS = {
+  bf12: {
+    totalMB: 6861, stepMs: 31.6, floor262: 26.1, floor273: 25.1,
+    rows: [
+      ['GDN + QSA Projs (MXFP8)', 2794.1, 'var(--blue)'],
+      ['Routed Experts (10/512 NVFP4)', 1327.1, 'var(--pink)'],
+      ['Hyper-Connections (BF12 down + BF16 up)', 1122.5, 'var(--cyan)'],
+      ['lm_head (Lossless BF12)', 955.5, 'var(--green)'],
+      ['Shared Expert (48L MXFP8)', 243.3, 'var(--purple)'],
+      ['GDN Recurrent State (36L R+W)', 226.5, '#60a5fa'],
+      ['MoE Routers (48L BF16)', 125.8, 'var(--amber)'],
+      ['PLE Projs + Small', 65.9, '#94a3b8']
+    ]
+  },
+  bf16: {
+    totalMB: 7337, stepMs: 34.3, floor262: 27.9, floor273: 26.9,
+    rows: [
+      ['GDN + QSA Projs (MXFP8)', 2794.1, 'var(--blue)'],
+      ['Routed Experts (10/512 NVFP4)', 1327.1, 'var(--pink)'],
+      ['Hyper-Connections (97× BF16)', 1283.2, 'var(--cyan)'],
+      ['lm_head (BF16)', 1271.4, 'var(--red)'],
+      ['Shared Expert (48L MXFP8)', 243.3, 'var(--purple)'],
+      ['GDN Recurrent State (36L R+W)', 226.5, '#60a5fa'],
+      ['MoE Routers (48L BF16)', 125.8, 'var(--amber)'],
+      ['PLE Projs + Small', 65.9, '#94a3b8']
+    ]
+  }
+};
+function renderBudget(mode) {
+  const b = BUDGETS[mode];
+  document.getElementById('bud-bf12').classList.toggle('on', mode === 'bf12');
+  document.getElementById('bud-bf16').classList.toggle('on', mode === 'bf16');
+  document.getElementById('budget-bars').innerHTML = b.rows.map(([lbl, mb, col]) => `
+    <div class="barrow">
+      <span>${lbl}</span>
+      <div class="track"><div class="fill" style="width:${(mb/2900)*100}%;background:${col}"></div></div>
+      <span><b>${mb.toFixed(0)} MB</b> (${((mb/b.totalMB)*100).toFixed(1)}%)</span>
+    </div>
+  `).join('');
+  document.getElementById('budget-summary').innerHTML =
+    `Total context-free bytes/token: <code>${b.totalMB.toLocaleString()} MB</code> · Measured step: <b>${b.stepMs} ms (${(1000/b.stepMs).toFixed(1)} tok/s)</b> · Streaming floor @ 262.6 GB/s: <code>${b.floor262} ms</code> · Nominal 273 GB/s floor: <code>${b.floor273} ms</code>.`;
+}
+document.getElementById('bud-bf12').addEventListener('click', () => renderBudget('bf12'));
+document.getElementById('bud-bf16').addEventListener('click', () => renderBudget('bf16'));
+renderBudget('bf12');
+
+const BENCHES = [
+  ['sparkforge initial (SHA-774)', 17.4, '#64748b', '57.2 ms'],
+  ['vLLM + b12x (MTP off)', 28.3, '#94a3b8', '35.3 ms'],
+  ['sparkforge + QSA rewrite (PR #82)', 28.8, 'var(--blue)', '34.2 ms'],
+  ['sparkforge + PDL (SHA-948)', 29.9, 'var(--blue)', '33.5 ms'],
+  ['sparkforge + BF12 lm_head', 31.2, 'var(--cyan)', '32.1 ms'],
+  ['sparkforge BF12 auto (HEAD)', 31.6, 'var(--green)', '31.6 ms (+11.7%)'],
+  ['GB10 262.6 GB/s Floor (BF12)', 38.3, 'var(--purple)', '26.1 ms ceiling'],
+  ['vLLM + b12x (MTP k=4)', 43.0, 'var(--amber)', 'Speculative target']
+];
+document.getElementById('bench-bars').innerHTML = BENCHES.map(([lbl, tps, col, note]) => `
+  <div class="barrow">
+    <span>${lbl}</span>
+    <div class="track"><div class="fill" style="width:${(tps/45)*100}%;background:${col}"></div></div>
+    <span><b style="color:${col}">${tps.toFixed(1)} tok/s</b></span>
+  </div>
+`).join('');
+
+function renderTable(phaseFilter) {
+  const rows = phaseFilter === 'ALL' ? KERNELS : KERNELS.filter(k => k.phase === phaseFilter);
+  document.getElementById('kernel-tbody').innerHTML = rows.map(k => `
+    <tr>
+      <td><b>${k.name}</b></td>
+      <td>${k.phase}</td>
+      <td><code>${k.prec}</code></td>
+      <td><code>${k.shape}</code></td>
+      <td class="num">${k.mb.toFixed(1)} MB</td>
+      <td class="num"><b>${k.ai.toFixed(2)}</b></td>
+      <td class="num">${k.us >= 1000 ? (k.us/1000).toFixed(2)+' ms' : k.us.toFixed(1)+' µs'}</td>
+      <td class="num">${k.tf >= 10 ? k.tf.toFixed(1) : k.tf.toFixed(3)}</td>
+      <td class="num">${k.gbs.toFixed(1)}</td>
+      <td class="num">${k.pct.toFixed(1)}%</td>
+      <td><span class="chip ${k.bound==='Compute-bound'?'c-green':'c-blue'}">${k.bound}</span></td>
+    </tr>
+  `).join('');
+}
+document.querySelectorAll('[data-cat]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-cat]').forEach(b => b.classList.remove('on'));
+    btn.classList.add('on');
+    renderTable(btn.dataset.cat);
+  });
+});
+renderTable('ALL');
+</script>
+</body>
+</html>

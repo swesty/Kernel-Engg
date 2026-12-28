@@ -1,0 +1,46 @@
+\section{Target Hardware: NVIDIA DGX Spark (GB10 / \texttt{sm\_121a})}
+\label{sec:hw}
+
+A central systems insight of Sparkforge is that desktop Blackwell (\texttt{sm\_121a}) is microarchitecturally distinct from datacenter Blackwell (\texttt{sm\_100} / B200) and Hopper (\texttt{sm\_90}). Kernels written for datacenter Blackwell rely on \texttt{tcgen05}, Tensor Memory (TMEM), \texttt{wgmma}, multi-CTA clusters, and 228~KB shared memory---none of which exist on GB10. \Cref{tab:gb10-specs} summarizes the verified hardware envelope from \texttt{sparkforge/knowledge/gb10.md} and \texttt{src/target.rs}.
+
+\begin{table}[h]
+\centering
+\caption{NVIDIA DGX Spark (GB10 / \texttt{sm\_121a}) vs.\ datacenter Blackwell (B200) hardware envelope.}
+\label{tab:gb10-specs}
+\small
+\begin{tabularx}{\textwidth}{l l l X}
+\toprule
+\textbf{Hardware Property} & \textbf{GB10 (\texttt{sm\_121a})} & \textbf{B200 (\texttt{sm\_100})} & \textbf{Sparkforge Kernel Impact} \\
+\midrule
+Tensor Core ISA & Warp \texttt{mma.sync} only & \texttt{tcgen05}, TMEM, \texttt{wgmma} & Must use \texttt{sm\_121a} (required for \texttt{kind::mxf4nvf4}); operands travel \texttt{SMEM $\to$ ldmatrix $\to$ regs $\to$ mma.sync}. \\
+SMs / Threads per SM & 48 SMs / 1,536 thr (48 warps) & 148+ SMs / 2,048 thr & Wave tails are severe on 48 SMs; 4 CTAs/SM (256 thr) requires $\le 64$ regs/thr; 2 CTAs/SM requires $\le 128$ regs. \\
+Shared Memory & 102,400~B/SM (101,376~B opt-in) & 228~KB/SM & 2 CTAs/SM requires $\le 49$~KB/block; prefill GEMMs use 2--3 stages instead of 4. \\
+Clusters \& TMA & No clusters $>1$; no TMA multicast & Clusters $\le 16$, multicast & Plain launches avoid SM12x cluster co-residency caps; TMA used only for regular 2D box tiles (divergent TMA serializes 0.33--0.70$\times$). \\
+Memory Subsystem & 128~GB unified LPDDR5X (114~GiB cap), 24~MiB L2 & 192~GB HBM3e (8~TB/s) & 273~GB/s spec / \textbf{262.6~GB/s} measured peak / 235~GB/s planner target; \texttt{MemAvailable} guard prevents host freeze. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Measured Multi-Precision Compute Peaks and Roofline Ridge Points}
+
+Following Williams et~al.~\cite{williams2009roofline}, a kernel's achievable throughput is bounded by $\min(\mathrm{Peak~TFLOPS}, \mathrm{AI} \times \mathrm{Bandwidth})$, transitioning at the \textbf{ridge point} $\mathrm{AI}^* = \mathrm{Peak~TFLOPS} \times 1000 / \mathrm{BW}_{\text{GB/s}}$. \Cref{tab:ridge} lists all five GB10 precision ceilings—including the newly measured \textbf{28.0~TFLOPS} FP32 CUDA-core FMA peak and \textbf{57.2~TFLOPS} TF32 \texttt{mma.sync} peak recorded on \texttt{spark-5} on December 27, 2026 (\texttt{sparkforge-probes/SHA-778-gdn-prefill/tf32\_peak.out}).
+
+\begin{table}[h]
+\centering
+\caption{Measured GB10 (\texttt{sm\_121a}) register-only compute peaks and derived roofline ridge points.}
+\label{tab:ridge}
+\small
+\begin{tabular}{l r l r r r}
+\toprule
+\textbf{Precision / Instruction} & \textbf{Peak (TF)} & \textbf{Provenance (spark-5)} & \textbf{Ridge @ 262.6} & \textbf{Ridge @ 273} & \textbf{Ridge @ 235} \\
+\midrule
+FP32 FMA (CUDA cores) & 28.0 & Measured (\texttt{SHA-778/tf32\_peak.out}, 16--32w/SM) & 106.6~F/B & 102.6~F/B & 119.1~F/B \\
+TF32 \texttt{mma.sync m16n8k8} & 57.2 & Measured (\texttt{SHA-778/tf32\_peak.out}, 4w/SM) & 217.8~F/B & 209.5~F/B & 243.4~F/B \\
+BF16 \texttt{mma.sync m16n8k16} & 124.5 & Measured (\texttt{mma\_peak.cu}; 123.6 in \texttt{tf32\_peak}) & 474.1~F/B & 456.0~F/B & 529.8~F/B \\
+MXFP8 \texttt{mma.sync m16n8k32} & 249.0 & Measured (\texttt{mma\_peak.cu} + \texttt{SHA-776}) & 948.2~F/B & 912.1~F/B & 1,059.6~F/B \\
+NVFP4 \texttt{kind::mxf4nvf4 m16n8k64} & 498.0 & Measured (\texttt{mma\_peak.cu}) & \textbf{1,896.4~F/B} & 1,824.2~F/B & 2,119.1~F/B \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+GB10's \textbf{1,896~FLOPs/Byte NVFP4 ridge point} is extraordinary: an H100 SXM5 FP8 ridge is $\approx 590$~FLOPs/Byte. On GB10, even large matrix multiplications can remain memory-bandwidth-bound unless $M$ and $K$ are both large.

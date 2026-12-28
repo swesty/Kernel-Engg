@@ -1,0 +1,58 @@
+\section{Evaluation, Decode Byte Budget \& Roadmap}
+\label{sec:eval}
+
+\subsection{Decode Progression vs.\ Production \texttt{vLLM + b12x}}
+
+All end-to-end benchmarks were measured on \texttt{spark-5} (GB10, driver 580.178.04, CUDA 13.0.88), batch 1, greedy decoding, identical pre-tokenized prompts (\Cref{fig:decode-prog,tab:decode-eval}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.96\textwidth]{figures/decode_progression.pdf}
+\caption{End-to-end Qwen3.8-Flash-Next NVFP4 decode progression on GB10 (4K context, batch 1). Sparkforge's default lossless BF12 build (\texttt{HEAD 63743d0}) reaches 31.6~tok/s, leading \texttt{vLLM + b12x} (MTP off) by +11.7\% with bitwise-identical outputs.}
+\label{fig:decode-prog}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\caption{End-to-end batch-1 decode throughput on GB10 (\texttt{spark-5}, 4K and 32K context).}
+\label{tab:decode-eval}
+\small
+\begin{tabular}{l r r r l}
+\toprule
+\textbf{Engine / Sparkforge Milestone} & \textbf{4K (tok/s)} & \textbf{32K (tok/s)} & \textbf{Step (4K)} & \textbf{Notes} \\
+\midrule
+sparkforge initial runtime (\texttt{SHA-774}) & 17.42 & 17.24 & 57.2~ms & Old QSA attn 23.5~ms/step \\
+\textbf{vLLM + b12x (MTP off)} & \textbf{28.33} & \textbf{28.15} & 35.3~ms & Production baseline, no speculation \\
+sparkforge + QSA rewrite (PR~\#82) & 28.81 & 28.65 & 34.2~ms & +1.7\% vs.\ vLLM MTP-off; QSA $23.5\to 0.50$~ms \\
+sparkforge + PDL Phase 2 (\texttt{SHA-948}) & 29.88 & --- & 33.5~ms & $-0.56$~ms wall ($-0.92$~ms traced) \\
+sparkforge + BF12 \texttt{lm\_head} & 31.20 & --- & 32.1~ms & $-1.43$~ms mean ($p=1/64$, 6/6 pairs) \\
+\textbf{sparkforge BF12 \texttt{auto} (\texttt{HEAD 63743d0})} & \textbf{31.5--31.8} & --- & \textbf{31.4--31.8~ms} & \textbf{+11.7\% vs.\ vLLM MTP-off} ($-1.86$~ms vs.\ BF16) \\
+\emph{Streaming Floor (6.86~GB @ 262.6~GB/s)} & \emph{38.27} & --- & \emph{26.1~ms} & \emph{5.5~ms remaining gap (wave tails, latency)} \\
+\textbf{vLLM + b12x (MTP $k=4$, prod)} & \textbf{43.00} & \textbf{42.90} & \emph{23.3~ms eff.} & Next decode target (\texttt{SHA-775}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Decode Byte Budget and Lossless BF12 Savings}
+
+\Cref{fig:byte-budget} shows how lossless BF12 reduces context-free decode DRAM traffic from \textbf{7,337.3~MB/token} to \textbf{6,860.7~MB/token} ($-476.6$~MB, $-6.5\%$) by shrinking \texttt{lm\_head} ($1{,}271.4 \to 955.5$~MB) and the 97 Hyper-Connection down/inject matrices ($643.6 \to 482.9$~MB). Packing the remaining 97 \texttt{hc\_up} matrices (635.7~MB) into BF12 is a straightforward next step worth another $\approx 159$~MB ($\approx 0.5$--$0.6$~ms/step).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.96\textwidth]{figures/decode_byte_budget.pdf}
+\caption{Context-free decode byte budget per token across op families: BF16 checkpoint storage (7,337~MB) vs.\ Sparkforge's default lossless BF12 storage (6,861~MB).}
+\label{fig:byte-budget}
+\end{figure}
+
+\subsection{Prefill Progress and Remaining Roadmap}
+
+End-to-end Flash Next prefill currently falls back to token-by-token decode (140~s at 4K vs.\ vLLM's 1.22~s), but the compute-heavy 16K prefill kernels are already merged and verified on \texttt{main}:
+\begin{itemize}
+  \item \textbf{Routed NVFP4 MoE (\texttt{SHA-759}, \texttt{SHA-1323}):} \textbf{855~ms} across 48 layers at 16K tokens (17.29~ms/layer) vs.\ vLLM+b12x's \textbf{1,766~ms} on 14.5K tokens (\textbf{2.39$\times$ faster per token}).
+  \item \textbf{Complete MoE Prefill Layer (\texttt{SHA-777}):} 1,099~ms total over 48 layers at 16K (shared expert still on BF16 copy at 185~ms; migrating to \texttt{SHA-776} MXFP8 TMA cuts shared gate/up from 1,538 to 614~$\mu$s/layer).
+  \item \textbf{Dense MXFP8 TMA GEMMs (\texttt{SHA-776}, \texttt{SHA-1352}):} 163--179~TFLOPS across large shapes at 16K (65--72\% of 249 peak; beats FlashInfer b12x by 8\% on \texttt{gdn\_in\_proj} at 4K).
+  \item \textbf{Hyper-Connections (\texttt{SHA-1360}) \& Embedding/PLE (\texttt{SHA-1364}):} 0.80--0.85~s for 96 HC mixers (vs.\ vLLM 0.73--1.0~s) and 21.8~ms for embedding + single-pass fused PLE.
+  \item \textbf{Gated DeltaNet (\texttt{SHA-778}, PR~\#204):} \texttt{gdn\_prefill} fuses convolution, norms, gates, recurrence and gated norm, and solves 16 tokens at a time with TF32 products. Measured at \textbf{3.49--3.58~ms} a layer at 16K (80--82\% of the 2.85~ms DRAM floor), so 126--129~ms over 36 layers (one layer times 36) vs.\ 308~ms for vLLM's GDN core (whether both cover the same steps was not checked).
+  \item \textbf{QSA Sparse Attention (\texttt{SHA-757}, PR~\#200):} 15.60~ms a layer at 16K (prep 0.50, select 2.15, attention 13.07), so 0.187~s over 12 layers (one layer times 12), projections not included.
+  \item \textbf{Prefill Chunk Runner Scaffolding (\texttt{SHA-1361}, \texttt{SHA-1366}, \texttt{SHA-1379}):} Program, arena layout, and write-bounds verification merged; every stage now has a chunk kernel, and the runner that calls them is the remaining step to target \textbf{$< 1.5$~s cold 16K TTFT} (compute floor $\approx 0.74$~s vs.\ vLLM's \textbf{4.70~s}).
+\end{itemize}

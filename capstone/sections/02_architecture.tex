@@ -1,0 +1,148 @@
+\section{Qwen3.8-Flash-Next Architecture Explained from GPT-2}
+\label{sec:arch}
+
+\subsection{Why GPT-2 Breaks at 125B Parameters and 256K Context}
+
+A reader familiar with GPT-2~\cite{radford2019gpt2} already understands the skeleton of an autoregressive transformer: embed a token ID, add a learned position vector, pass a single residual vector $x \in \mathbb{R}^{d}$ through $N$ identical layers of \texttt{LayerNorm $\to$ MultiHeadAttention $\to$ Add} and \texttt{LayerNorm $\to$ Dense GELU MLP $\to$ Add}, and project back to vocabulary logits via \texttt{lm\_head}. At Qwen3.8-Flash-Next's scale ($\approx 126.3$B main text parameters, 51.2B external N-gram parameters, 262,144-token native context), GPT-2's design hits four physical walls:
+
+\begin{enumerate}
+  \item \textbf{Quadratic KV-cache wall:} Storing Keys and Values for 256K tokens across all 48 layers explodes memory and forces every generated token to read gigabytes of KV history.
+  \item \textbf{Dense MLP bandwidth wall:} Reading 125B dense weights at GB10's 262.6~GB/s would take $\approx 0.5$--$1.0$~seconds \emph{per output token}.
+  \item \textbf{Single-lane residual collapse:} Pushing 48+ layers through a single residual wire $x \leftarrow x + f(x)$ forces all layers to overwrite one shared subspace~\cite{zhu2024hyperconnections}.
+  \item \textbf{One-token-per-sweep decode wall:} Standard autoregressive decoding sweeps $\approx 7$~GB of weights just to produce a single token.
+\end{enumerate}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw=panelborder, rounded corners=3pt, align=center, inner sep=4pt, fill=panelbg},
+  gdn/.style={draw=accentblue, rounded corners=3pt, align=center, inner sep=4pt, fill=accentblue!10},
+  qsa/.style={draw=accentpurple, rounded corners=3pt, align=center, inner sep=4pt, fill=accentpurple!10},
+  moe/.style={draw=accentpink, rounded corners=3pt, align=center, inner sep=4pt, fill=accentpink!10},
+  ple/.style={draw=accentgreen, rounded corners=3pt, align=center, inner sep=4pt, fill=accentgreen!10},
+  hc/.style={draw=accentblue!70!black, rounded corners=3pt, align=center, inner sep=3.5pt, fill=cyan!8},
+  head/.style={draw=accentamber, rounded corners=3pt, align=center, inner sep=4pt, fill=accentamber!10},
+  arr/.style={-{Stealth[length=5pt]}, thick, color=gray!70!black}
+]
+  % GPT-2 column
+  \node[font=\small\bfseries, text=gray!60!black] (t1) at (0, 5.4) {GPT-2 (Uniform Layer)};
+  \node[box, minimum width=3.6cm] (g_in) at (0, 4.5) {1 Residual Wire ($d=768$)};
+  \node[box, minimum width=3.6cm] (g_attn) at (0, 3.3) {LayerNorm + Dense MHA\\[-1pt]\scriptsize (1:1 Q:KV, $O(L)$ KV cache)};
+  \node[box, minimum width=3.6cm] (g_mlp) at (0, 1.9) {LayerNorm + Dense GELU\\[-1pt]\scriptsize (100\% weights read/tok)};
+  \node[box, minimum width=3.6cm] (g_out) at (0, 0.6) {Tied \texttt{lm\_head} (50K vocab)};
+  \draw[arr] (g_in) -- (g_attn);
+  \draw[arr] (g_attn) -- (g_mlp);
+  \draw[arr] (g_mlp) -- (g_out);
+
+  % Arrow between
+  \node[font=\Large\bfseries, text=accentblue] at (2.45, 2.7) {$\Longrightarrow$};
+
+  % Qwen3.8 column
+  \node[font=\small\bfseries, text=accentblue!80!black] (t2) at (6.7, 5.4) {Qwen3.8-Flash-Next (4-Stream $\times$ 12 Macro-Blocks)};
+  % 4 residual highway lines
+  \foreach \x/\col in {3.5/accentblue, 3.62/cyan!70!black, 3.74/accentpurple, 3.86/accentpink} {
+    \draw[thick, color=\col] (\x, 4.9) -- (\x, 0.2);
+  }
+  \node[font=\scriptsize\bfseries, text=accentblue!80!black, rotate=90] at (3.22, 2.6) {4 Residual Streams ($4\times 2560 = 10{,}240$)};
+
+  \node[ple, minimum width=5.9cm] (q_ple) at (7.15, 4.55) {\textbf{Layer 1 Pre-Hook: Off-GPU N-Gram PLE (51.2B NVFP4)}\\[-1pt]\scriptsize \texttt{io\_uring} disk gather ($16\times 90$\,B) $\to$ key/val proj $\to$ 3-dilated conv1d};
+  \node[hc, minimum width=5.9cm] (q_hc1) at (7.15, 3.65) {\textbf{Hyper-Connection Mixer} (BF12 down + BF16 up)\\[-1pt]\scriptsize Folds prev block ($2\sigma(\mathrm{inj}/4)$); low-rank $10240\to 320\to 10240$ read};
+  \node[gdn, minimum width=2.85cm] (q_gdn) at (5.62, 2.65) {\textbf{3$\times$ GDN (36 Layers)}\\[-1pt]\scriptsize MXFP8 projs + conv1d\\[-1pt]Fixed 3\,MiB FP32 state};
+  \node[qsa, minimum width=2.85cm] (q_qsa) at (8.68, 2.65) {\textbf{1$\times$ QSA (12 Layers)}\\[-1pt]\scriptsize 4-tok block indexer\\[-1pt]Top-512 ($\le 2051$ FP8 KV)};
+  \node[hc, minimum width=5.9cm] (q_hc2) at (7.15, 1.72) {\textbf{Hyper-Connection Mixer} $\to$ blends GDN/QSA, reads for MoE};
+  \node[moe, minimum width=5.9cm] (q_moe) at (7.15, 0.90) {\textbf{Ultra-Sparse MoE (512 Routed + 1 Shared)}\\[-1pt]\scriptsize BF16 Softmax Router $\to$ Top-10 NVFP4 SwiGLU + MXFP8 Shared};
+  \node[head, minimum width=5.9cm] (q_head) at (7.15, 0.08) {\textbf{Final HC $\to$ BF12 \texttt{lm\_head} (248,320)} + Optional MTP Draft};
+
+  \foreach \y in {4.55, 3.65, 1.72, 0.08} {
+    \draw[thick, color=accentblue!70!black] (3.86, \y) -- (4.20, \y);
+  }
+\end{tikzpicture}
+\caption{High-level comparison between a uniform GPT-2 block and Qwen3.8-Flash-Next's 4-stream hybrid macro-block (3 GDN + 1 QSA layers repeated 12 times = 48 layers), Layer-1 off-GPU PLE hook, ultra-sparse MoE, and untied lossless BF12 output head.}
+\label{fig:gpt2-vs-qwen}
+\end{figure}
+
+\subsection{Headline Dimensions and Parameter Budget}
+
+All dimensions in \Cref{tab:model-dims} are verified directly against \texttt{configs/qwen3.8-flash-next-nvfp4.json} and \texttt{src/config.rs} in Sparkforge.
+
+\begin{table}[h]
+\centering
+\caption{Verified Qwen3.8-Flash-Next (\texttt{qwen4\_exp}) architectural dimensions and parameter breakdown.}
+\label{tab:model-dims}
+\small
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+\textbf{Component} & \textbf{Exact Value} & \textbf{Notes / Comparison to GPT-2} \\
+\midrule
+Layers (\texttt{num\_hidden\_layers}) & 48 (+ 1 MTP draft) & 36 GDN (\texttt{linear\_attention}) + 12 QSA (\texttt{full\_attention}, layers $3, 7, \dots, 47$). \\
+Hidden / Residual Width & $H=2{,}560$ / $4H=10{,}240$ & 4 parallel Hyper-Connection streams; 97 mixers per token. \\
+Vocabulary & 248,320 (untied) & Separate \texttt{embed\_tokens} and \texttt{lm\_head} ($\approx 636$M params each). \\
+Context Window & 262,144 (256K) & Native; extensible to 1M via YaRN per Qwen release notes. \\
+Main Text LM Params & $\approx 126.34$B / $\approx 6.67$B active & 120.8B routed experts (2.36B active) + 2.70B GDN/QSA + 0.64B HC + 0.64B head. \\
+Off-GPU PLE Table & $\approx 51.20$B (28.80~GB NVFP4) & $\approx 320$M rows $\times 160$ dim across 128 shards; streamed via \texttt{io\_uring}. \\
+MTP Draft Head & $\approx 2.61$B (1 QSA+MoE layer) & Reuses main \texttt{embed\_tokens} and \texttt{lm\_head}; \texttt{W4A16\_NVFP4} experts. \\
+Checkpoint Footprint & 105.4~GB resident / 76.6~GB disk-PLE & 301,593 tensors; disk-PLE mode fits safely inside GB10's 114~GiB cap. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Foundational Modernizations Beyond GPT-2}
+
+\begin{itemize}
+  \item \textbf{Gemma-Style RMSNorm (\texttt{1 + w}):} Replaces GPT-2's LayerNorm by removing mean subtraction and bias~\cite{zhang2019rmsnorm}, scaling by $(1+w_d)$ so zero initialization starts as exact identity:
+  \begin{equation}
+    \hat{x}_d = \mathrm{bf16}\!\left(\frac{x_d}{\sqrt{\frac{1}{H}\sum_{j=0}^{H-1} x_j^2 + 10^{-6}}}\cdot (1 + w_d)\right).
+  \end{equation}
+  \item \textbf{SwiGLU Experts:} Replaces GPT-2's 2-layer GELU MLP with gated linear units~\cite{shazeer2020glu}, $\mathrm{SwiGLU}(x) = W_{\mathrm{down}}(\mathrm{SiLU}(W_{\mathrm{gate}} x) \odot (W_{\mathrm{up}} x))$, where $\mathrm{SiLU}(u) = u\sigma(u)$ acts as a learned feature dimmer switch.
+  \item \textbf{Partial Interleaved MRoPE:} Replaces GPT-2's learned absolute position embeddings with Rotary Position Embeddings~\cite{su2021roformer} ($\theta = 10^7$) applied to only the leading \textbf{25\%} of each head (\texttt{partial\_rotary\_factor = 0.25}, i.e., 64 of 256 dims in main QSA and 32 of 128 dims in the indexer). The 32 rotary pairs split across Time/Height/Width as \texttt{mrope\_section = [11, 11, 10]} for multimodal inputs (identical position for text). Leaving 75\% unrotated improves pure semantic matching.
+  \item \textbf{12:1 Grouped-Query Attention (GQA):} QSA layers pair 24 Query heads with only 2 Key-Value heads (\texttt{head\_dim = 256})~\cite{ainslie2023gqa}, shrinking KV cache footprint 12$\times$ relative to GPT-2's 1:1 multi-head attention.
+\end{itemize}
+
+\subsection{Gated DeltaNet (GDN): The Fixed-Size Recurrent ``Whiteboard'' (36 Layers)}
+
+\paragraph{Plain-English Intuition.}
+GPT-2 attention writes every past token onto a growing wall of sticky notes (the KV cache) and re-reads all of them on every step. Gated DeltaNet~\cite{yang2024gdn} replaces 75\% of layers with a \textbf{fixed-size whiteboard}---one $128 \times 128$ FP32 matrix $S_{hv}$ per value head (48 value heads $\implies 3.0$~MiB/layer). On each token, two learned controls keep the whiteboard sharp: a \textbf{decay gate} $e_{hv} \in (0,1)$ fades stale history, and a \textbf{delta rule} $\beta_{hv} \in (0,1)$ first queries what the whiteboard currently predicts for key $\tilde{k}_h$ ($S_{hv}\tilde{k}_h$) and writes only the correction $(v_{hv} - S_{hv}\tilde{k}_h)$, enabling clean in-place updates rather than blind additive smearing.
+
+\paragraph{Exact Qwen3.8-Flash-Next GDN Formulation (\texttt{src/gdn.rs}).}
+One fused MXFP8 input projection $[16{,}480, 2{,}560]$ computes $q$ ($16\times 128$), $k$ ($16\times 128$), $v$ ($48\times 128$, 3 value heads per key head), output gate $z$ ($6{,}144$), decay input $a$ (48), and write-rate input $b$ (48). A 4-tap depthwise causal \texttt{conv1d} + SiLU blends the 10,240 $q,k,v$ channels across the current and 3 prior tokens (60~KiB BF16 conv state). Then, for each value head $hv \in \{0..47\}$ with key head $h = \lfloor hv/3 \rfloor$:
+\begin{align}
+  \tilde{q}_h &= \frac{q_h}{\sqrt{\|q_h\|_2^2 + 10^{-6}}\sqrt{128}}, \qquad
+  \tilde{k}_h = \frac{k_h}{\sqrt{\|k_h\|_2^2 + 10^{-6}}}, \\
+  e_{hv} &= \exp\!\Big(-\exp(A_{\log}[hv])\cdot \mathrm{softplus}(a_{hv} + \mathrm{dt\_bias}[hv])\Big), \qquad \beta_{hv} = \sigma(b_{hv}), \\
+  S_{hv} &\leftarrow e_{hv} S_{hv} + \beta_{hv}\big(v_{hv} - (e_{hv} S_{hv})\tilde{k}_h\big)\tilde{k}_h^\top, \qquad o_{hv} = \mathrm{bf16}(S_{hv}\tilde{q}_h), \\
+  y_{hv}[r] &= o_{hv}[r]\cdot \mathrm{rstd}_{hv}\cdot w_{\mathrm{norm}}[r]\cdot \sigma(z_{hv}[r]).
+\end{align}
+Note Qwen3.8's \texttt{sigmoid} output gate $\sigma(z)$ rather than $\mathrm{SiLU}(z)$. Across all 36 GDN layers, recurrent memory is constant at \textbf{108.0~MiB} FP32 state (+2.11~MiB conv state) at \emph{any} context length.
+
+\subsection{Qwen Sparse Attention (QSA): The 4-Token ``Folder Index'' (12 Layers)}
+
+\paragraph{Plain-English Intuition.}
+Because a fixed-size whiteboard can blur verbatim retrieval (e.g., an exact serial number 100K tokens earlier), every 4th layer ($3, 7, \dots, 47$) uses real KV-cache attention---but structured like a \textbf{filing cabinet with 4-token folders}. Every 4 consecutive tokens are averaged into one 128-dim BF16 folder key; a lightweight 4-head indexer scores all folders and opens \textbf{at most the top 512 folders} (2,048 tokens) plus up to 3 tokens in the current incomplete folder (\textbf{$\le 2{,}051$ tokens total}).
+
+\paragraph{Exact QSA Formulation (\texttt{src/qsa.rs}).}
+One fused MXFP8 projection $[13{,}952, 2{,}560]$ produces interleaved $q$ and output gate ($12{,}288$), $k$ ($512$), $v$ ($512$), and indexer $q^{\mathrm{idx}}, k^{\mathrm{idx}}$ ($640$). Completed 4-token groups $g$ store normalized, partially rotated mean keys $\bar{k}_g$ (256~B per 4 tokens). For all $\mathrm{eligible} = \lfloor (\mathrm{pos}+1)/4 \rfloor$ groups,
+\begin{equation}
+  \mathrm{score}(g) = \frac{1}{\sqrt{128}}\sum_{h=0}^{3}\mathrm{ReLU}\!\left(q_h^{\mathrm{idx}} \cdot k_g^{\mathrm{idx}}\right).
+\end{equation}
+Main attention reads unscaled \textbf{E4M3 FP8} KV entries strictly for the $\le 2{,}051$ selected positions and gates the output element-wise with $\sigma(\mathrm{gate}[h,c])$. Total KV + indexer storage across all 12 QSA layers is only \textbf{12.75~KiB/token} (408~MiB at 32K; 3.19~GiB at 256K), and per-step main attention KV traffic is strictly capped at \textbf{$\le 25.2$~MB} regardless of context length.
+
+\subsection{4-Stream Hyper-Connections (Gated Residual)}
+
+Instead of GPT-2's single residual vector, Qwen3.8 maintains $S=4$ parallel streams $\mathrm{state} \in \mathbb{R}^{4 \times 2560}$~\cite{zhu2024hyperconnections}. Every attention/GDN and MoE sub-block still takes and emits a 2,560-d vector, mediated by \textbf{97 Hyper-Connection Mixers per token} ($2 \times 48 + 1$ final). Each mixer defers the write-back of the previous sub-block's output and reads a fresh blended input (\texttt{src/hc.rs}):
+\begin{align}
+  \mathrm{comb}[s,h] &= \mathrm{bf16}\!\left(\mathrm{state}[s,h] + 2\,\sigma\!\left(\frac{\mathrm{inj}[s]}{4}\right)\cdot \mathrm{block}[h]\right), \\
+  \hat{c}[s,\cdot] &= \mathrm{GemmaRMSNorm}(\mathrm{comb}[s,\cdot]), \qquad
+  d = W_{\mathrm{down}}\hat{c} \in \mathbb{R}^{320}, \quad \mathrm{inj}_{\mathrm{next}} = W_{\mathrm{inject}}\hat{c} \in \mathbb{R}^{4}, \\
+  \mathrm{out}[h] &= \mathrm{bf16}\!\left(\frac{1}{4}\sum_{s=0}^{3}\sigma\!\left(W_{\mathrm{up}}[sH+h]\cdot \mathrm{SiLU}(d/4)\right)\cdot \hat{c}[s,h]\right).
+\end{align}
+Despite the small bottleneck ($320$), 97 mixers total \textbf{1,283.2~MB/token} in BF16 (17.5\% of decode traffic), making them a first-class optimization target.
+
+\subsection{Ultra-Sparse MoE, Off-GPU 51.2B N-Gram PLE, Quantization, and MTP}
+
+\begin{itemize}
+  \item \textbf{Ultra-Sparse MoE (All 48 Layers, \texttt{src/moe.rs}):} A BF16 router $[512, 2560]$ selects the top $k=10$ of 512 NVFP4 SwiGLU experts ($d_{\mathrm{ff}}=640$) via renormalized \textbf{softmax} (\texttt{norm\_topk\_prob = true}), summed with 1 MXFP8 shared expert modulated by a scalar sigmoid gate: $y_{\mathrm{MoE}} = \sum_{i\in\text{top-}10} w_i\,\mathrm{expert}_i(x) + \sigma(x\cdot w_{\mathrm{shared\_gate}})\,\mathrm{shared}(x)$. Only 1.95\% of routed experts activate per token.
+  \item \textbf{Off-GPU N-Gram PLE (51.2B Params, \texttt{src/ple.rs}, \texttt{src/ple\_io.rs}):} Injected before Layer 1 (\texttt{ple\_layer\_ids: [2]} maps to checkpoint \texttt{layers.1.ple}), 16 polynomial hash heads (8 two-gram, 8 three-gram) index into $\approx 320$M NVFP4 rows (28.80~GB across 128 shards). Sparkforge's dedicated CPU worker (\texttt{sparkforge-ple}) batches the 16 row reads ($16\times 90\text{ B} = 1{,}440\text{ B}$) via Linux \texttt{io\_uring} \emph{while the GPU executes Layer 0}, keeping 28.8~GB out of unified DRAM. On GPU, the dequantized 2,560-d vector passes through key/value BF16 projections (65.5~MB), signed-sqrt sigmoid gating, and a 3-token-dilated 4-tap causal \texttt{conv1d} into all 4 residual streams.
+  \item \textbf{Mixed Precision + Lossless BF12 (\texttt{src/bf12.rs}):} ModelOpt stores routed experts and PLE in \textbf{NVFP4} (0.5625~B/elem, group 16), attention/GDN/shared projections in \textbf{MXFP8} (1.03125~B/elem, group 32), and routers/HC/head in \textbf{BF16} (2.0~B/elem). Sparkforge packs \texttt{lm\_head} and all 97 \texttt{hc\_down\_inject} matrices at load time into \textbf{lossless BF12} ($\approx 1.503$~B/elem): 1 sign+mantissa byte + 4-bit exponent delta against a per-row base (code 15 escapes to an exact side table), reconstructing bitwise-identical BF16 weights in registers while removing \textbf{476.6~MB/token}.
+  \item \textbf{Multi-Token Prediction (MTP):} One standalone QSA + 512-expert MoE draft layer ($\approx 2.61$B) proposes $k=4$ candidate tokens so the main model verifies $M=5$ tokens in one weight sweep. (The 27-layer ViT vision tower is out-of-scope for Sparkforge's text engine.)
+\end{itemize}

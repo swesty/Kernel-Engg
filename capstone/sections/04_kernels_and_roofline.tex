@@ -1,0 +1,87 @@
+\section{Sparkforge Kernel Architecture, Arithmetic Intensity \& GB10 Optimizations}
+\label{sec:kernels}
+
+\subsection{Multi-Precision Roofline Analysis Across Decode, Verify, and Prefill}
+
+\Cref{fig:roofline} plots all 32 measured Sparkforge kernels across three operating regimes: \textbf{Decode ($M=1$)}, \textbf{MTP Speculative Verification ($M=5$)}, and \textbf{Prefill ($M=16{,}384$)}. Exact arithmetic intensity ($\mathrm{AI} = \mathrm{FLOPs}/\mathrm{Bytes}$) and measured GB10 throughput are tabulated in \Cref{tab:kernels}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/gb10_roofline.pdf}
+\caption{GB10 (\texttt{sm\_121a}) multi-precision roofline for Sparkforge's Qwen3.8-Flash-Next kernels. Measured streaming peak (262.6~GB/s) vs.\ five measured compute peaks (FP32 28.0, TF32 57.2, BF16 124.5, MXFP8 249.0, NVFP4 498.0~TFLOPS).}
+\label{fig:roofline}
+\end{figure}
+
+Three fundamental roofline conclusions govern Sparkforge's kernel design:
+\begin{enumerate}
+  \item \textbf{Decode ($M=1$) is 50$\times$--575$\times$ below the Tensor Core ridge ($0.88$--$23.7$~FLOPs/Byte).} Using Tensor Cores at $M=1$ adds overhead with zero bandwidth benefit. Every optimization must either \emph{reduce bytes moved} (NVFP4, MXFP8, lossless BF12) or \emph{increase memory-level parallelism} across all 48 SMs to hide LPDDR5X latency (\texttt{long\_scoreboard} stalls).
+  \item \textbf{Speculative Verification ($M=5$) multiplies AI by 5$\times$ ($4.9$--$9.7$~FLOPs/Byte) at near-zero extra latency.} Because $M=5$ stays deeply memory-bound, verifying 5 tokens in \texttt{gemv\_lm\_head\_m5} takes \textbf{3.70~ms} vs.\ \textbf{3.84~ms} for 1 token, and \texttt{gemv\_gdn\_in\_proj\_m5} takes \textbf{174.7~$\mu$s} vs.\ \textbf{166.9~$\mu$s} (+4.7\% for 5$\times$ the tokens).
+  \item \textbf{At 16K Prefill, GB10's steep ridge bifurcates kernels.} Dense MXFP8 TMA GEMMs (\texttt{gdn\_in\_proj} $\mathrm{AI}=2{,}206$, \texttt{qsa\_in\_proj} $2{,}178$, \texttt{gdn\_out\_proj} $2{,}528$) cross the 948 MXFP8 ridge and run \textbf{compute-bound at 173--175~TFLOPS (69--70\% of peak)}. Conversely, NVFP4 routed MoE (\texttt{gate\_up} $\mathrm{AI}=977$, \texttt{down} $\mathrm{AI}=413 < 1{,}896$ ridge), \texttt{shared\_down} ($\mathrm{AI}=557$, dominated by its 83.9~MB BF16 output), 4-stream Hyper-Connections (\texttt{hc\_prefill} $\mathrm{AI}=142$), and the Gated DeltaNet recurrence (\texttt{gdn\_prefill} $\mathrm{AI}=110 < 218$ TF32 ridge) \textbf{remain memory-bound even at 16,384 tokens}.
+\end{enumerate}
+
+\begin{table}[p]
+\centering
+\caption{Verified Sparkforge kernel catalog on GB10 (\texttt{spark-5}): arithmetic intensity, measured latency, achieved TFLOPS / GB/s, and percentage of the 262.6~GB/s + measured-peak roofline.}
+\label{tab:kernels}
+\scriptsize
+\begin{tabular}{l l l r r r r r r l}
+\toprule
+\textbf{Kernel} & \textbf{Phase} & \textbf{Fmt} & \textbf{MB/call} & \textbf{AI} & \textbf{Time} & \textbf{TF} & \textbf{GB/s} & \textbf{\%Roof} & \textbf{Regime} \\
+\midrule
+\texttt{gemv\_lm\_head} (BF16) & Decode M=1 & BF16 & 1271.9 & 1.00 & 5.21~ms & 0.24 & 244.2 & 93.0\% & Memory \\
+\texttt{gemv\_lm\_head} (\textbf{BF12}) & Decode M=1 & \textbf{BF12} & \textbf{956.0} & \textbf{1.33} & \textbf{3.84~ms} & 0.33 & \textbf{249.0} & \textbf{94.8\%} & Memory \\
+\texttt{gemv\_gdn\_in\_proj} (+conv) & Decode M=1 & MXFP8 & 43.5 & 1.94 & 166.9~$\mu$s & 0.51 & \textbf{260.9} & \textbf{99.4\%} & Memory \\
+\texttt{gemv\_qsa\_in\_proj} & Decode M=1 & MXFP8 & 36.9 & 1.94 & 143.4~$\mu$s & 0.50 & \textbf{257.1} & \textbf{97.9\%} & Memory \\
+\texttt{gemv\_gdn\_out} / \texttt{qsa\_o} & Decode M=1 & MXFP8 & 16.2 & 1.94 & 69.4~$\mu$s & 0.45 & 234.0 & 89.1\% & Memory \\
+\texttt{gdn\_recurrence} (in-graph) & Decode M=1 & FP32 & 6.3 & 0.88 & \textbf{20.8~$\mu$s} & 0.27 & \textbf{302.5}$^*$ & 115.2\%$^*$ & Mem (L2) \\
+\texttt{qsa\_sparse\_attention} & Decode M=1 & FP8 KV & 2.1 & 23.72 & \textbf{32.8~$\mu$s} & 1.54 & 64.8 & 24.7\% & Lat/Mem \\
+\texttt{qsa\_index\_select} (262K) & Decode M=1 & BF16 & 16.8 & 4.00 & 135.0~$\mu$s & 0.50 & 124.3 & 47.3\% & Memory \\
+\texttt{moe\_mixed\_gate\_up} (F9) & Decode M=1 & FP4+MX8 & 21.8 & 3.30 & 103.8~$\mu$s & 0.70 & 210.3 & 80.1\% & Memory \\
+\texttt{moe\_mixed\_down} (F9) & Decode M=1 & FP4+MX8 & 10.9 & 3.30 & 53.1~$\mu$s & 0.68 & 205.7 & 78.3\% & Memory \\
+\texttt{moe\_router} (E6) & Decode M=1 & BF16 & 2.6 & 1.00 & 17.1~$\mu$s & 0.15 & 153.7 & 58.5\% & Memory \\
+\texttt{gemv\_hc\_down\_inject} (BF12) & Decode M=1 & \textbf{BF12} & \textbf{5.0} & \textbf{1.32} & \textbf{20.2~$\mu$s} & 0.33 & \textbf{248.9} & \textbf{94.8\%} & Memory \\
+\texttt{gemv\_hc\_up} & Decode M=1 & BF16 & 6.6 & 1.00 & 29.3~$\mu$s & 0.22 & 224.4 & 85.5\% & Memory \\
+\texttt{gemv\_ple\_key\_proj} & Decode M=1 & BF16 & 52.5 & 1.00 & 210.7~$\mu$s & 0.25 & 249.0 & 94.8\% & Memory \\
+\midrule
+\texttt{gemv\_lm\_head\_m5} (BF12) & Verify M=5 & BF12 & 958.0 & \textbf{6.64} & \textbf{3.70~ms} & 1.72 & \textbf{258.7} & \textbf{98.5\%} & Memory \\
+\texttt{gemv\_gdn\_in\_proj\_m5} & Verify M=5 & MXFP8 & 43.7 & \textbf{9.65} & \textbf{174.7~$\mu$s} & 2.42 & \textbf{250.1} & \textbf{95.3\%} & Memory \\
+\texttt{gemv\_qsa\_in\_proj\_m5} & Verify M=5 & MXFP8 & 37.0 & \textbf{9.65} & \textbf{147.9~$\mu$s} & 2.42 & \textbf{250.2} & \textbf{95.3\%} & Memory \\
+\texttt{gemv\_gdn\_out\_proj\_m5} & Verify M=5 & MXFP8 & 16.3 & 9.65 & 75.4~$\mu$s & 2.09 & 216.3 & 82.4\% & Memory \\
+\texttt{gemv\_hc\_up\_m5} & Verify M=5 & BF16 & 6.7 & 4.92 & 32.8~$\mu$s & 1.00 & 203.0 & 77.3\% & Memory \\
+\midrule
+\texttt{gemm\_gdn\_in\_proj} (TMA) & Prefill 16K & MXFP8 & 626.8 & \textbf{2205.6} & 7.94~ms & \textbf{174.2} & 79.0 & \textbf{70.0\%} & \textbf{Compute} \\
+\texttt{gemm\_qsa\_in\_proj} (TMA) & Prefill 16K & MXFP8 & 537.3 & \textbf{2178.4} & 6.78~ms & \textbf{172.7} & 79.3 & \textbf{69.3\%} & \textbf{Compute} \\
+\texttt{gemm\_gdn\_out\_proj} (TMA) & Prefill 16K & MXFP8 & 203.9 & \textbf{2527.5} & 2.94~ms & \textbf{175.5} & 69.4 & \textbf{70.5\%} & \textbf{Compute} \\
+\texttt{gdn\_prefill} & Prefill 16K & TF32 & 747.6 & 109.9 & \textbf{3.51~ms} & 23.4 & \textbf{213.0} & \textbf{81.1\%} & Memory \\
+\texttt{gemm\_shared\_gate\_up} & Prefill 16K & MXFP8 & 88.6 & \textbf{1212.2} & 0.61~ms & \textbf{174.9} & 144.3 & \textbf{70.2\%} & \textbf{Compute} \\
+\texttt{gemm\_shared\_down} & Prefill 16K & MXFP8 & 96.4 & 557.0 & 0.48~ms & 112.1 & 201.2 & 76.6\% & Memory \\
+\texttt{gemm\_moe\_gate\_up\_fp4} & Prefill 16K & NVFP4 & 1098.6 & 977.4 & \textbf{7.98~ms} & \textbf{134.5} & 137.6 & 52.4\% & Memory \\
+\texttt{gemm\_moe\_down\_fp4} & Prefill 16K & NVFP4 & 1299.6 & 413.1 & \textbf{8.56~ms} & \textbf{62.7} & 151.8 & 57.8\% & Memory \\
+\texttt{gemm\_ple\_key\_proj} & Prefill 16K & BF16 & 471.9 & \textbf{1820.4} & 11.49~ms & \textbf{74.8} & 41.1 & \textbf{60.0\%} & \textbf{Compute} \\
+\texttt{gemm\_moe\_router} & Prefill 16K & BF16 & 120.1 & 357.7 & 0.87~ms & 49.7 & 138.8 & 52.9\% & Memory \\
+\texttt{hc\_prefill} (96 mixers) & Prefill 16K & BF16 & 1523.1 & 141.9 & 8.63~ms & 25.0 & 176.5 & 67.2\% & Memory \\
+\texttt{attn\_prefill} (FA-2 8K ref) & Prefill ref & BF16 & 167.8 & \textbf{3276.8} & 6.87~ms & \textbf{80.0} & 24.4 & \textbf{64.3\%} & \textbf{Compute} \\
+\bottomrule
+\multicolumn{10}{l}{\scriptsize $^*$\texttt{gdn\_recurrence} exceeds 262.6~GB/s in-graph because GB10's 24~MiB L2 absorbs its 3.15~MB state writes while subsequent GEMVs run.}
+\end{tabular}
+\end{table}
+
+\subsection{Key GB10-Specific Optimizations Across Kernel Families}
+
+\begin{description}
+  \item[Compile-Time NVRTC Specialization (\texttt{src/codegen.rs}).] Baking every dimension (\texttt{HIDDEN}, \texttt{HD}, \texttt{KVH}, \texttt{WARPS}, \texttt{SPLITS}, \texttt{BM}, \texttt{BN}, \texttt{STAGES}) as \texttt{constexpr} lets NVRTC unroll loops, fold strides, eliminate bounds checks, pad SMEM against bank conflicts, and emit inline PTX (\texttt{griddepcontrol}, \texttt{cp.async.bulk.prefetch.L2.global}, non-FTZ \texttt{add.rn.f32}). Baking $N$ and $K$ alone gained $\approx 4\%$ on MXFP8 scale copies.
+
+  \item[Decode GEMVs, Lossless BF12 \& PDL (\texttt{gemv-m1.md}, \texttt{src/bf12.rs}).] Nsight Compute identifies \texttt{long\_scoreboard} as the top stall (10.5--17.7\% issue rate), so keeping $\le 64$ regs/thread (4 CTAs/SM) and issuing 4 load steps before arithmetic saturates LPDDR5X. Fusing \texttt{conv1d} into \texttt{gemv\_gdn\_in\_proj}'s epilogue achieves \textbf{260.9~GB/s (99.4\% of peak)} at zero extra cost. Packing \texttt{lm\_head} (\texttt{Layout::ByLane}) and 97 \texttt{hc\_down\_inject} (\texttt{Layout::ByThread}) matrices into \textbf{lossless BF12} removes \textbf{476.6~MB/token} (\textbf{$-1.86$~ms/step}) with bitwise-identical outputs. PDL Phase 2 (L2 prefetch / register preload \emph{before} \texttt{pdl\_wait}) adds another \textbf{$-0.56$~ms/step}.
+
+  \item[Width-$M=5$ Shape-Invariant Verify GEMVs (\texttt{gemv-m2-5.md}).] Decision experiment D1 proved CUDA cores outperform \texttt{mma.sync} at $M=2..8$ (\texttt{gdn\_in\_proj} holds 98.9\% vs.\ 53.8\% of $M=1$ rate). Fixing K-splits preserves bitwise equivalence with $M=1$, while bypassing SMEM activation staging when occupancy would drop below 3 CTAs/SM (D4) lifted $K=6{,}144$ from 68.8\% to 91.7\%.
+
+  \item[3-Launch F9 Grouped MoE (\texttt{moe-grouped-gemv.md}).] Collapsed 7 launches (161.7~$\mu$s) into 3 launches (146.1~$\mu$s isolated, 8.35~ms/step in-graph): (1) \texttt{moe\_router} (E6) uses a 16-group max threshold filter + parallel top-10 rank (tail $2.21 \to 0.45\,\mu$s); (2) \texttt{moe\_mixed\_gate\_up} fuses 10 NVFP4 routed + 1 MXFP8 shared + SiLU + shared gate in one launch, packing weights into 16K$\times$64N lane-ordered tiles (30.2/32~B sector efficiency) with shared-expert CTAs filling the 48-SM wave tail; (3) \texttt{moe\_mixed\_down} fuses weighted combine into the last-arrival reduction (PDL overlap saves $-0.28$~ms/step).
+
+  \item[Register-Resident \texttt{gdn\_recurrence} (\texttt{gdn-recurrence.md}).] 48 CTAs (1/SM) $\times$ 16 warps, 62 regs, 0 spills: each warp owns 8 rows of $S_{hv}$ and pre-issues all 8 16-byte \texttt{\_\_ldcs} loads (64~KB in flight/SM). Exact non-FTZ inline-PTX two-sum preserves gate subnormals under \texttt{--use\_fast\_math}.
+
+  \item[QSA Sparse Attention Rewrite (PR~\#82) \& Indexer (\texttt{qsa-attention.md}).] Removing a per-position \texttt{\_\_syncthreads} via 24 CTAs $\times$ 32 lane-groups of 8 lanes walking 2 FP8 keys/step cut \texttt{qsa\_sparse\_attention} \textbf{46$\times$} (from 1,954~$\mu$s = 23.5~ms/step down to \textbf{42.0~$\mu$s = 0.50~ms/step}), lifting decode from 17.4 to 28.8~tok/s. \texttt{qsa\_index\_select} uses a 256-sample threshold filter + exact SMEM radix select + last-CTA merge.
+
+  \item[Prefill TMA MXFP8 \& Grouped NVFP4 W4A4 MoE (\texttt{prefill-gemm.md}).] Dense MXFP8 GEMMs (\texttt{SHA-776}, \texttt{SHA-1352}) use hardware block-scaled \texttt{mma.sync kind::mxf8f6f4} (\texttt{m16n8k32}), 128$\times$128$\times$64 tiles, 2 TMA stages (41~KB SMEM $\implies$ 2 CTAs/SM, 128 regs, 0 spills), 16-byte scale copies every 512~K (+7\%), and half-L2 N-swizzling to reach \textbf{173--175~TFLOPS (70\% of 249 peak)}. Routed NVFP4 MoE (\texttt{SHA-759}, \texttt{SHA-1323}) uses \texttt{kind::mxf4nvf4} (\texttt{m16n8k64}) and \textbf{reads the decode GEMV's packed 16K$\times$64N layout directly} via \texttt{prmt} byte shuffles and single-instruction scale subtraction (\texttt{0x40404040}), avoiding $\approx 68$~GB of duplicate weights; 2 CTAs/SM + fused SiLU/requant + non-returning \texttt{red.relaxed.gpu.global.add.noftz.bf16x2} runs a 16K layer in \textbf{17.29~ms} (\textbf{855~ms} for 48 layers vs.\ vLLM+b12x's \textbf{1,766~ms} = \textbf{2.39$\times$ faster/token}).
+
+  \item[System Execution (\texttt{src/engine/}).] All 525 decode launches (including PDL edges and device-side \texttt{argmax\_advance} / Philox sampler) execute inside \textbf{one CUDA Graph} over a single contiguous \texttt{Arena}, gated by a \texttt{/proc/meminfo} \texttt{MemAvailable} admission guard and benchmarked with read-only L2 evictions (\texttt{SHA-1341}).
+\end{description}
