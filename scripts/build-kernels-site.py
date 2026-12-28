@@ -23,7 +23,8 @@ manifest={}
 def publish(slug,label,p):
  s=p.read_text()
  if 'name="viewport"' not in s:s=s.replace('<head>','<head>\n<meta name="viewport" content="width=device-width, initial-scale=1">',1)
- if 'class="topbar"' not in s and 'aria-label="Kernel tools"' not in s:
+ # Match a real <nav> element: a page's CSS may mention aria-label="Kernel tools" just to style the bar.
+ if 'class="topbar"' not in s and not re.search(r'<nav\b[^>]*aria-label="Kernel tools"',s):
   s=re.sub(r'(<body\b[^>]*>)',lambda m:m[0]+nav,s,count=1)
  if slug=='shared-memory':
   s=s.replace('</head>','<style>@media(max-width:760px){main{grid-template-columns:1fr}header{flex-wrap:wrap}aside{border-right:0;border-bottom:1px solid var(--line)}section{padding:12px;min-width:0}}</style></head>',1)
