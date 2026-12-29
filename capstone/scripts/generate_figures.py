@@ -217,11 +217,11 @@ add_kernel("pre_gdn_prefill", "gdn_prefill (TF32, 16-token blocks)", "Prefill (1
 add_kernel("pre_shared_gu", "gemm_shared_gate_up (MXFP8)", "Prefill (16K)", "MoE Prefill", "MXFP8",
            "16,384 x 1,280 x 2,560", 48, gemm_bytes(M_PRE, 1280, 2560, B_MXFP8, B_MXFP8, B_BF16),
            2 * M_PRE * 1280 * 2560, 614.0, "174.9 TFLOPS (70.2% of 249 peak)",
-           GB10["peak_mxfp8_tflops"], "128x128x64 TMA MXFP8 GEMM; runs the MoE layer's shared expert (SHA-1349)")
+           GB10["peak_mxfp8_tflops"], "128x128x64 TMA MXFP8 GEMM; the MoE layer runs it folded, as gemm_shared_act (SHA-1429)")
 add_kernel("pre_shared_down", "gemm_shared_down (MXFP8)", "Prefill (16K)", "MoE Prefill", "MXFP8",
            "16,384 x 2,560 x 640", 48, gemm_bytes(M_PRE, 2560, 640, B_MXFP8, B_MXFP8, B_BF16),
            2 * M_PRE * 2560 * 640, 479.0, "112 TFLOPS (DRAM-capped by 83.9 MB BF16 output write)",
-           GB10["peak_mxfp8_tflops"], "K=640 makes BF16 output write dominate traffic (AI=557 < 948)")
+           GB10["peak_mxfp8_tflops"], "K=640 makes BF16 output write dominate traffic (AI=557 < 948); the MoE layer runs it folded, as gemm_shared_down_gated (SHA-1429)")
 add_kernel("pre_moe_gu_fp4", "gemm_moe_gate_up_fp4 (W4A4)", "Prefill (16K)", "MoE Prefill", "NVFP4",
            "163,840 rows (436 exp) x 1280x2560", 48,
            436 * 1280 * 2560 * B_NVFP4 + 163840 * 2560 * B_NVFP4 + 163840 * 640 * B_NVFP4,

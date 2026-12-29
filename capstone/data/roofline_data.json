@@ -608,7 +608,7 @@
       "ridge": 948.2,
       "bound": "Compute-bound",
       "measured_note": "174.9 TFLOPS (70.2% of 249 peak)",
-      "opt_summary": "128x128x64 TMA MXFP8 GEMM; runs the MoE layer's shared expert (SHA-1349)"
+      "opt_summary": "128x128x64 TMA MXFP8 GEMM; the MoE layer runs it folded, as gemm_shared_act (SHA-1429)"
     },
     {
       "id": "pre_shared_down",
@@ -632,7 +632,7 @@
       "ridge": 948.2,
       "bound": "Memory-bound",
       "measured_note": "112 TFLOPS (DRAM-capped by 83.9 MB BF16 output write)",
-      "opt_summary": "K=640 makes BF16 output write dominate traffic (AI=557 < 948)"
+      "opt_summary": "K=640 makes BF16 output write dominate traffic (AI=557 < 948); the MoE layer runs it folded, as gemm_shared_down_gated (SHA-1429)"
     },
     {
       "id": "pre_moe_gu_fp4",
