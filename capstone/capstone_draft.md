@@ -2,7 +2,7 @@
 
 **Architecture Deep Dive from a GPT-2 Baseline, Multi-Precision Roofline Analysis, and Sparkforge Kernel Engineering (Draft Capstone Report)**
 
-*Last updated: December 30, 2026 (`sparkforge` HEAD `f26acc5`) · Companion LaTeX source: [`main.tex`](main.tex) ([`main.pdf`](main.pdf)) · Interactive Visualizer: [`web/qwen3.8-flash-next.html`](web/qwen3.8-flash-next.html) · Live: [https://pages.swesty.net/kernels/qwen3.8-flash-next/](https://pages.swesty.net/kernels/qwen3.8-flash-next/)*
+*Last updated: December 30, 2026 (`sparkforge` HEAD `dc4f799`) · Companion LaTeX source: [`main.tex`](main.tex) ([`main.pdf`](main.pdf)) · Interactive Visualizer: [`web/qwen3.8-flash-next.html`](web/qwen3.8-flash-next.html) · Live: [https://pages.swesty.net/kernels/qwen3.8-flash-next/](https://pages.swesty.net/kernels/qwen3.8-flash-next/)*
 
 ---
 
@@ -243,7 +243,8 @@ Sparkforge measured at `aa5fe9b` on `spark-5` (GB10, driver 580.178.04, CUDA 13.
 - **Measured:** with the prompt fed token by token, `generate --mtp 4` decodes at **42.7 tok/s**, **36% above** plain decode on the same prompts in the same session (31.3), and its output ids equal plain decode's on all 8 prompts. vLLM's 51.6 is **21% faster** (Sparkforge reaches 83% of it). With prompt chunks it reaches 42.5 tok/s; chunked output can differ from plain decode's at near ties, because the MoE down adds rows with atomics.
 - **Measured:** acceptance is within 0.02 of vLLM's at every draft position, so the gap is the cost of a round, not the quality of the drafts. On the two prose prompts (about 2.2 tokens a round) `--mtp 4` is 4–5% slower than plain decode (29.8 and 30.2 against 31.3).
 - **Measured, for planning only:** an nsys trace of 16 rounds (`cpu_shared: yes` from nsys itself) splits a 73.3 ms round as: the 5-row verify pass and accept 62.7%, the four drafts' reads of the full `lm_head` 22.2%, per-row verify kernels 8.1%, `state_select` 1.4%.
-- **Open (follow-ups):** `SHA-781`'s 4-bit draft head reads the `lm_head` in 1.49 ms instead of 3.75–3.86 ms, but is not yet wired into the engine (`SHA-1484`); `SHA-1432` targets faster verify widths.
+- **Open (follow-ups):** `SHA-781`'s 4-bit draft head reads the `lm_head` in 1.49 ms instead of 3.75–3.86 ms, but is not yet wired into the engine (`SHA-1484`). `SHA-1432`'s one-launch recurrence for the verify pass (`gdn_recurrence_m<M>`) is built and checked, but `generate --mtp` does not launch it yet.
+- **Merged since (`SHA-1432`, PR #235), measured, for planning only:** faster 2-to-8-row kernels cut the 5-row verify pass inside a real round from 50.0 to 45.9 ms and the round from 73.2 to 68.7 ms, with the same output ids (nsys, one prompt, two traces a side; `cpu_shared: yes` from nsys itself). The 42.7 tok/s above predates them.
 - **Caveat on the runs:** all 24 timed runs report `gpu_shared: no`. `cpu_shared` is `yes` in 5 of 8 token-by-token MTP runs, 3 of 8 chunked MTP runs and 6 of 8 plain runs (other processes used 1.0–1.8 cores in 1 or 2 of 15–28 readings). The vLLM side is one run (8 prompts × 2 reps) on the live lane, from another session.
 
 ![Decode Byte Budget: BF16 vs Lossless BF12](figures/decode_byte_budget.svg)
