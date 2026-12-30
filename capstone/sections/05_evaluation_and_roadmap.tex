@@ -36,14 +36,14 @@ sparkforge + BF12 \texttt{lm\_head} & 31.20 & --- & 32.1~ms & $-1.43$~ms mean ($
 
 All rows of \Cref{tab:decode-eval} share one workload: 4K (or 32K) context, one repeated 74-word passage as the prompt, and 256 output tokens.
 
-\subsection{Speculative Decoding with the Checkpoint's MTP Layer (\texttt{SHA-775})}
+\subsection{Speculative Decoding with the Checkpoint's MTP Layer (\texttt{SHA-775}, \texttt{SHA-1484})}
 \label{sec:mtp}
 
-Sparkforge now decodes speculatively (\texttt{SHA-775}, PRs~\#227, \#228 and \#229, merged; \texttt{main} at \texttt{80c7819}). Each round, the checkpoint's MTP layer drafts 4 tokens and the main model checks them in one 5-row verify pass. \textbf{It was timed on a different workload from \Cref{tab:decode-eval}:} the fleet's 8 A/B prompts (\texttt{SHA-884}'s \texttt{bench.py}, two each of code, math, prose and chat; thinking off; temperature 0; 384 output tokens), with vLLM's native MTP $k=4$ on the same prompts (\Cref{tab:mtp-ab,fig:mtp-ab}). The 42.7 below is therefore not comparable with the 43.0 of \Cref{tab:decode-eval}.
+Sparkforge now decodes speculatively (\texttt{SHA-775}, PRs~\#227, \#228, \#229 and \#241, merged; \texttt{main} at \texttt{4708c27}). Each round, the checkpoint's MTP layer drafts 4 tokens, scored with a 4-bit copy of the \texttt{lm\_head}, and the main model checks them in one 5-row verify pass. \textbf{It was timed on a different workload from \Cref{tab:decode-eval}:} the fleet's 8 A/B prompts (\texttt{SHA-884}'s \texttt{bench.py}, two each of code, math, prose and chat; thinking off; temperature 0; 384 output tokens), with vLLM's native MTP $k=4$ on the same prompts (\Cref{tab:mtp-ab,fig:mtp-ab}). The 49.5 below is therefore not comparable with the 43.0 of \Cref{tab:decode-eval}.
 
 \begin{table}[h]
 \centering
-\caption{MTP $k=4$ on the fleet's 8 A/B prompts (384 tokens, greedy). Sparkforge measured at \texttt{aa5fe9b} on \texttt{spark-5} (GB10, driver 580.178.04, CUDA 13.0.88), \texttt{sparkforge-probes} \texttt{runs/2026-12-29-SHA-775-fixed-*}; vLLM measured 2026-12-18, \texttt{SHA-884-dflash2-acceptance} run~1 (\texttt{mtp4-live}).}
+\caption{MTP $k=4$ on the fleet's 8 A/B prompts (384 tokens, greedy). Sparkforge MTP measured at \texttt{55547ff} on \texttt{spark-5} (GB10, driver 580.178.04, CUDA 13.0.88), \texttt{sparkforge-probes} \texttt{runs/2026-12-30-SHA-1484-*}; no speculation at \texttt{aa5fe9b}, \texttt{runs/2026-12-29-SHA-775-fixed-*}; vLLM measured 2026-12-18, \texttt{SHA-884-dflash2-acceptance} run~1 (\texttt{mtp4-live}).}
 \label{tab:mtp-ab}
 \footnotesize
 \setlength{\tabcolsep}{4pt}
@@ -52,8 +52,9 @@ Sparkforge now decodes speculatively (\texttt{SHA-775}, PRs~\#227, \#228 and \#2
 \textbf{Engine / mode} & \textbf{tok/s, mean of 8} & \textbf{by prompt} & \textbf{Acceptance, drafts 1 / 2 / 3 / 4} \\
 \midrule
 vLLM + b12x, native MTP $k=4$ & \textbf{51.60} & --- & 0.778 / 0.567 / 0.398 / 0.287 \\
-sparkforge \texttt{-{}-mtp 4}, prompt token by token & \textbf{42.68} & 29.8--57.1 & 0.761 / 0.562 / 0.409 / 0.281 \\
-sparkforge \texttt{-{}-mtp 4}, prompt in chunks (default) & 42.46 & --- & 0.787 / 0.572 / 0.411 / 0.281 \\
+sparkforge \texttt{-{}-mtp 4}, prompt token by token & \textbf{49.52} & 35.4--66.2 & 0.762 / 0.563 / 0.404 / 0.281 \\
+sparkforge \texttt{-{}-mtp 4}, prompt in chunks (default) & 48.48 & 32.1--62.7 & 0.760 / 0.541 / 0.372 / 0.258 \\
+same, drafts on the full \texttt{lm\_head}, token by token & 42.59 & 29.7--56.9 & 0.758 / 0.559 / 0.408 / 0.279 \\
 sparkforge, no speculation, token by token & 31.32 & --- & --- \\
 \bottomrule
 \end{tabularx}
@@ -62,17 +63,17 @@ sparkforge, no speculation, token by token & 31.32 & --- & --- \\
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.98\textwidth]{figures/mtp_ab_prompts.pdf}
-\caption{MTP speculative decoding (\texttt{SHA-775}) on the fleet's 8 A/B prompts: (a) decode tok/s, mean of 8 prompts; (b) acceptance by draft position. Not the 4K-context workload of \Cref{fig:decode-prog}.}
+\caption{MTP speculative decoding (\texttt{SHA-775}, \texttt{SHA-1484}) on the fleet's 8 A/B prompts: (a) decode tok/s, mean of 8 prompts; (b) acceptance by draft position. Not the 4K-context workload of \Cref{fig:decode-prog}.}
 \label{fig:mtp-ab}
 \end{figure}
 
 \begin{itemize}
-  \item \textbf{Measured:} with the prompt fed token by token, \texttt{generate -{}-mtp 4} decodes at \textbf{42.7~tok/s}, \textbf{36\% above} plain decode on the same prompts in the same session (31.3), and its output ids equal plain decode's on all 8 prompts. vLLM's 51.6 is \textbf{21\% faster} (Sparkforge reaches 83\% of it). With prompt chunks it reaches 42.5~tok/s; chunked output can differ from plain decode's at near ties, because the MoE down adds rows with atomics.
-  \item \textbf{Measured:} acceptance is within 0.02 of vLLM's at every draft position, so the gap is the cost of a round, not the quality of the drafts. On the two prose prompts (about 2.2 tokens a round) \texttt{-{}-mtp 4} is 4--5\% slower than plain decode (29.8 and 30.2 against 31.3).
-  \item \textbf{Measured, for planning only:} an nsys trace of 16 rounds (\texttt{cpu\_shared: yes} from nsys itself) splits a 73.3~ms round as: the 5-row verify pass and accept 62.7\%, the four drafts' reads of the full \texttt{lm\_head} 22.2\%, per-row verify kernels 8.1\%, \texttt{state\_select} 1.4\%.
-  \item \textbf{Open (follow-ups):} \texttt{SHA-781}'s 4-bit draft head reads the \texttt{lm\_head} in 1.49~ms instead of 3.75--3.86~ms, but is not yet wired into the engine (\texttt{SHA-1484}). \texttt{SHA-1432}'s one-launch recurrence for the verify pass (\texttt{gdn\_recurrence\_m<M>}) is built and checked, but \texttt{generate --mtp} does not launch it yet.
-  \item \textbf{Merged since (\texttt{SHA-1432}, PR~\#235), measured, for planning only:} faster 2-to-8-row kernels cut the 5-row verify pass inside a real round from 50.0 to 45.9~ms and the round from 73.2 to 68.7~ms, with the same output ids (nsys, one prompt, two traces a side; \texttt{cpu\_shared: yes} from nsys itself). The 42.7~tok/s above predates them.
-  \item \textbf{Caveat on the runs:} all 24 timed runs report \texttt{gpu\_shared: no}. \texttt{cpu\_shared} is \texttt{yes} in 5 of 8 token-by-token MTP runs, 3 of 8 chunked MTP runs and 6 of 8 plain runs (other processes used 1.0--1.8 cores in 1 or 2 of 15--28 readings). The vLLM side is one run (8 prompts $\times$ 2 reps) on the live lane, from another session.
+  \item \textbf{Measured:} with the prompt fed token by token, \texttt{generate -{}-mtp 4} decodes at \textbf{49.5~tok/s}, and its output ids equal plain decode's on all 8 prompts. Plain decode on the same prompts does 31.3 (timed a day earlier at \texttt{aa5fe9b}, before the 4-bit head), so speculation gives \textbf{58\% more}. vLLM's 51.6 is \textbf{4\% faster} (Sparkforge reaches 96\% of it). With prompt chunks it reaches 48.5~tok/s; chunked output can differ from plain decode's at near ties, because the MoE down adds rows with atomics.
+  \item \textbf{Measured:} with the prompt fed token by token, acceptance is within 0.02 of vLLM's at every draft position, so the gap is the cost of a round, not the quality of the drafts: a round averages 64.7~ms, vLLM's 62.0. On the two prose prompts (about 2.3 tokens a round) \texttt{-{}-mtp 4} now beats plain decode (36.2 and 35.4 against 31.3); with the full head it was slower.
+  \item \textbf{Measured:} scoring the drafts with \texttt{SHA-781}'s 4-bit copy of \texttt{lm\_head} (\texttt{SHA-1484}, PR~\#241) instead of the full head takes the mean from 42.6 to 49.5~tok/s and the round from 75.3 to 64.6~ms (same build, alternating runs), with the same tokens a round (3.00 and 3.01). In a traced round (planning only) the four draft reads fall from 16.3 to 6.4~ms.
+  \item \textbf{Open (follow-up):} \texttt{SHA-1432}'s one-launch recurrence for the verify pass (\texttt{gdn\_recurrence\_m<M>}) is built and checked, but \texttt{generate -{}-mtp} does not launch it yet (\texttt{SHA-1493}).
+  \item \textbf{Merged since (\texttt{SHA-1432}, PR~\#235), measured, for planning only:} faster 2-to-8-row kernels cut the 5-row verify pass inside a real round from 50.0 to 45.9~ms and the round from 73.2 to 68.7~ms, with the same output ids (nsys, one prompt, two traces a side; \texttt{cpu\_shared: yes} from nsys itself). The 49.5~tok/s above does not include them: the two changes have not been timed together.
+  \item \textbf{Caveat on the runs:} all timed runs report \texttt{gpu\_shared: no}. \texttt{cpu\_shared} is \texttt{yes} in 3 of 8 token-by-token runs with the 4-bit head, 4 of 8 with the full head and 3 of 8 chunked runs, from system daemons using 1.0--1.7 cores, always before decode began. It is \texttt{yes} in 6 of the 8 plain runs too. The vLLM side is one run (8 prompts $\times$ 2 reps) on the live lane, from another session.
 \end{itemize}
 
 \subsection{Decode Byte Budget and Lossless BF12 Savings}
