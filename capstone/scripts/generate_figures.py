@@ -230,8 +230,8 @@ add_kernel("pre_moe_gu_fp4", "gemm_moe_gate_up_fp4 (W4A4)", "Prefill (16K)", "Mo
 add_kernel("pre_moe_down_fp4", "gemm_moe_down_fp4 (W4A4)", "Prefill (16K)", "MoE Prefill", "NVFP4",
            "163,840 rows (436 exp) x 2560x640", 48,
            436 * 2560 * 640 * B_NVFP4 + 163840 * 640 * B_NVFP4 + 163840 * 2560 * B_BF16,
-           2 * 163840 * 2560 * 640, 8563.0, "62.7 TFLOPS; layer 17.29 ms vs vLLM b12x 36.8 ms (2.39x/tok)",
-           GB10["peak_nvfp4_tflops"], "Non-returning red.relaxed.gpu.global.add.noftz.bf16x2 in half-L2 order")
+           2 * 163840 * 2560 * 640, 8177.0, "65.7 TFLOPS; layer 16.81 ms vs vLLM b12x 36.8 ms (2.46x/tok)",
+           GB10["peak_nvfp4_tflops"], "64 rows' activations kept in SMEM over up to 5 N-tiles (SHA-1455); non-returning red.relaxed.gpu.global.add.noftz.bf16x2")
 add_kernel("pre_ple_k", "gemm_ple_key_proj (BF16)", "Prefill (16K)", "PLE Prefill", "BF16",
            "16,384 x 10,240 x 2,560", 1, gemm_bytes(M_PRE, 10240, 2560, B_BF16, B_BF16, B_BF16),
            2 * M_PRE * 10240 * 2560, 11490.0, "74.8 TFLOPS (60% of 124.5 peak)",

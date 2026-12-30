@@ -671,16 +671,16 @@
       "flops_call": 536870912000,
       "gflops_call": 536.8709,
       "ai": 413.09,
-      "us_call": 8563.0,
-      "achieved_tflops": 62.697,
-      "achieved_gbs": 151.8,
+      "us_call": 8177.0,
+      "achieved_tflops": 65.656,
+      "achieved_gbs": 158.9,
       "ceiling_tflops": 498.0,
       "roof_tflops": 108.476,
-      "pct_roof": 57.8,
+      "pct_roof": 60.5,
       "ridge": 1896.4,
       "bound": "Memory-bound",
-      "measured_note": "62.7 TFLOPS; layer 17.29 ms vs vLLM b12x 36.8 ms (2.39x/tok)",
-      "opt_summary": "Non-returning red.relaxed.gpu.global.add.noftz.bf16x2 in half-L2 order"
+      "measured_note": "65.7 TFLOPS; layer 16.81 ms vs vLLM b12x 36.8 ms (2.46x/tok)",
+      "opt_summary": "64 rows' activations kept in SMEM over up to 5 N-tiles (SHA-1455); non-returning red.relaxed.gpu.global.add.noftz.bf16x2"
     },
     {
       "id": "pre_ple_k",
