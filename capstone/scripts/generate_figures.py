@@ -240,10 +240,12 @@ add_kernel("pre_moe_router", "gemm_moe_router (BF16)", "Prefill (16K)", "MoE Pre
            "16,384 x 512 x 2,560", 48, gemm_bytes(M_PRE, 512, 2560, B_BF16, B_BF16, 4.0),
            2 * M_PRE * 512 * 2560, 865.0, "49.7 TFLOPS (AI=358 < 474 BF16 ridge)",
            GB10["peak_bf16_tflops"], "BF16 input -> FP32 logits for 512 experts across 16K tokens")
-add_kernel("pre_hc_mixer", "hc_prefill (combine+down+up)", "Prefill (16K)", "Hyper-Connections", "BF16",
-           "16,384 x (324+320)x10,240", 96, 5.80e-3 * 262.6e9, 2 * M_PRE * (324 + 320) * 10240,
-           8630.0, "8.4-8.9 ms/mixer (0.80-0.85 s for 96 mixers; mem floor 5.80 ms)",
-           GB10["peak_bf16_tflops"], "4-stream 10,240-wide activation traffic makes HC prefill memory-bound")
+# hc_prefill: the one-pass default (combine_down, up, unpack), middle of three undisturbed runs (6.97, 7.09, 7.07 ms),
+# sparkforge-probes runs/2026-12-28-SHA-1431-new-{1,2} and 2026-12-29-SHA-1431-new-3; floor from sparkforge docs/kernels.md.
+add_kernel("pre_hc_mixer", "hc_prefill (one-pass down + up)", "Prefill (16K)", "Hyper-Connections", "BF16",
+           "16,384 x (324+320)x10,240", 96, 4.52e-3 * 262.6e9, 2 * M_PRE * (324 + 320) * 10240,
+           7070.0, "7.0-7.3 ms/mixer (0.67-0.70 s for 96 mixers; mem floor 4.52 ms)",
+           GB10["peak_bf16_tflops"], "One read of the 4 streams (exact kernels: 8.4-8.9 ms); accuracy checked on 1,819 questions (SHA-1430)")
 add_kernel("pre_fa2_ref", "attn_prefill (FA-2 8K ref)", "Prefill (16K)", "Attention Prefill", "BF16",
            "8,192 seq (Llama 8B ref)", 1, 8192 * (32 + 8 + 8 + 32) * 128 * 2, 2 * 32 * 8192 * 8192 * 128,
            6872.0, "80.0 TFLOPS @ 8K (85.3 with 192x64 tile); base for QSA SHA-757",
@@ -323,7 +325,7 @@ annotations = {
     "dec_qsa_attn": ("qsa_sparse_attn", (9, 2), "left"),
     "m5_lm_head": ("lm_head M=5", (9, -9), "left"),
     "m5_gdn_in": ("gdn_in M=5", (9, 5), "left"),
-    "pre_hc_mixer": ("hc_prefill (mem-bound)", (-10, 14), "right"),
+    "pre_hc_mixer": ("hc_prefill (mem-bound)", (-36, 14), "right"),
     "pre_gdn_prefill": ("gdn_prefill TF32", (10, -14), "left"),
     "pre_shared_down": ("shared_down", (-10, -15), "right"),
     "pre_moe_down_fp4": ("moe_down FP4", (-10, -14), "right"),

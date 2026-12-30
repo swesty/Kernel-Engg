@@ -61,7 +61,7 @@ Three fundamental roofline conclusions govern Sparkforge's kernel design:
 \texttt{gemm\_moe\_down\_fp4} & Prefill 16K & NVFP4 & 1299.6 & 413.1 & \textbf{8.56~ms} & \textbf{62.7} & 151.8 & 57.8\% & Memory \\
 \texttt{gemm\_ple\_key\_proj} & Prefill 16K & BF16 & 471.9 & \textbf{1820.4} & 11.49~ms & \textbf{74.8} & 41.1 & \textbf{60.0\%} & \textbf{Compute} \\
 \texttt{gemm\_moe\_router} & Prefill 16K & BF16 & 120.1 & 357.7 & 0.87~ms & 49.7 & 138.8 & 52.9\% & Memory \\
-\texttt{hc\_prefill} (96 mixers) & Prefill 16K & BF16 & 1523.1 & 141.9 & 8.63~ms & 25.0 & 176.5 & 67.2\% & Memory \\
+\texttt{hc\_prefill} (96 mixers) & Prefill 16K & BF16 & 1187.0 & 182.1 & 7.07~ms & 30.6 & 167.9 & 63.9\% & Memory \\
 \texttt{attn\_prefill} (FA-2 8K ref) & Prefill ref & BF16 & 167.8 & \textbf{3276.8} & 6.87~ms & \textbf{80.0} & 24.4 & \textbf{64.3\%} & \textbf{Compute} \\
 \bottomrule
 \multicolumn{10}{l}{\scriptsize $^*$\texttt{gdn\_recurrence} exceeds 262.6~GB/s in-graph because GB10's 24~MiB L2 absorbs its 3.15~MB state writes while subsequent GEMVs run.}
