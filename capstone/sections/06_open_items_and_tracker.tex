@@ -3,26 +3,32 @@
 
 To maintain scientific rigor as Sparkforge evolves toward the final capstone submission, \Cref{tab:tracker} tracks every open empirical benchmark and unresolved hardware discrepancy.
 
-\begin{table}[h]
-\centering
+% xltabular, not tabularx: the table is longer than a page, and tabularx cannot break.
+{\small
+\begin{xltabular}{\textwidth}{>{\raggedright\arraybackslash}p{3.0cm} >{\raggedright\arraybackslash}p{1.7cm} >{\raggedright\arraybackslash}p{2.5cm} X}
 \caption{Capstone empirical evaluation tracker (synchronized with \texttt{sparkforge} and \texttt{sparkforge-probes}).}
-\label{tab:tracker}
-\small
-\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.0cm} l >{\raggedright\arraybackslash}p{2.5cm} X}
+\label{tab:tracker} \\
 \toprule
 \textbf{Item / Ticket} & \textbf{Status} & \textbf{Target Metric} & \textbf{Current Evidence / Next Action} \\
 \midrule
+\endfirsthead
+\toprule
+\textbf{Item / Ticket} & \textbf{Status} & \textbf{Target Metric} & \textbf{Current Evidence / Next Action} \\
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
 GB10 FP32 \& TF32 Peaks & \textbf{Measured} & Ground-truth roofline & Measured on \texttt{spark-5} (\texttt{SHA-778/tf32\_peak.out}, 2026-12-27): \textbf{FP32 28.0~TF} (ridge 106.6), \textbf{TF32 57.2~TF} (ridge 217.8). \\
 QSA Sparse Prefill (\texttt{SHA-757}) & \textbf{Merged} & $< 0.2$~s / 12L @ 16K & PR~\#200: 15.60~ms a layer, \textbf{0.187~s} over 12 layers (one layer times 12). Its key check fails on some \texttt{verify} seeds. \\
 GDN Chunked Prefill (\texttt{SHA-778}) & \textbf{Merged} & Near DRAM floor @ 16K & PR~\#204: \textbf{3.49--3.58~ms} a layer, 126--129~ms over 36 (one layer times 36), 80--82\% of the floor. Limits on extreme inputs: \texttt{SHA-1408}. \\
-E2E 16K Prefill (\texttt{SHA-1361}) & In progress & \textbf{$< 1.5$~s} cold TTFT & \textbf{2.76~s} on the checkpoint at \texttt{777fcc3} vs.\ vLLM 4.70~s. Every GDN, QSA and MoE layer matches decode's kernels with the same rounding on the same rows, for prompts of 1 to 16,384 tokens (four lengths) and for the token after a full 16,384-token chunk (PR~\#224); whole-prompt logits cannot tell W4A4 from W4A16. Open: kernels about 2$\times$ faster. \\
-One-Pass HC Mixer (\texttt{SHA-1430}) & \textbf{Passed} & Accuracy loss below 1.5 / 3.0~points & PR~\#231, default since. 95\% upper bound on the loss: 0.94~points on GSM8K (1,319 questions), 1.06 on 500 long prompts. 7.0--7.3~ms a mixer vs.\ 8.4--8.9 with the exact kernels. Open: time the 16K prompt with it. \\
-E2E MTP $k=4$ (\texttt{SHA-775}) & \textbf{Merged} & \textbf{$> 43.0$~tok/s} decode & PRs~\#227--\#229. \textbf{42.7~tok/s} on the fleet's 8 A/B prompts (384 tokens) at \texttt{aa5fe9b}, \textbf{36\% above} plain decode (31.3) on the same prompts, with the same output ids. vLLM's native MTP $k=4$ on the same prompts: 51.6, \textbf{21\% faster}; acceptance within 0.02 at every draft position. The $>43.0$ target is vLLM's production recipe on the 4K workload of \Cref{tab:decode-eval}, where Sparkforge's MTP has not been timed; on the one workload both engines' MTP ran, Sparkforge is behind. Next: \texttt{SHA-781} (4-bit draft head), \texttt{SHA-1432} (verify widths). \\
-32K / 128K BF12 Decode Sweep & Pending & Confirm flat scaling & Re-run full context sweep on \texttt{HEAD} BF12 \texttt{auto} (4K is 31.6~tok/s; 32K/128K last measured at PR~\#82). \\
+E2E 16K Prefill (\texttt{SHA-1361}) & \textbf{Merged}, target open & \textbf{$< 1.5$~s} cold TTFT & \textbf{2.76~s} on the checkpoint at \texttt{777fcc3} vs.\ vLLM 4.70~s. Every GDN, QSA and MoE layer matches decode's kernels with the same rounding on the same rows, for prompts of 1 to 16,384 tokens (four lengths) and for the token after a full 16,384-token chunk (PR~\#224); whole-prompt logits cannot tell W4A4 from W4A16. PR~\#232, merged since, is not in this time. Open: kernels about 2$\times$ faster. \\
+One-Pass HC Mixer (\texttt{SHA-1430}) & \textbf{Passed} & Accuracy loss below 1.5 / 3.0~points & PR~\#231, default since. 95\% upper bound on the loss: 0.94~points on GSM8K (1,319 questions), 1.06 on 500 long prompts. 7.0--7.3~ms a mixer vs.\ 8.4--8.9 with the exact kernels. The cold 16K prompt takes 2.76~s with it and 2.89 with the exact kernels. \\
+E2E MTP $k=4$ (\texttt{SHA-775}) & \textbf{Merged} & \textbf{$> 43.0$~tok/s} decode & PRs~\#227--\#229. \textbf{42.7~tok/s} on the fleet's 8 A/B prompts (384 tokens) at \texttt{aa5fe9b}, \textbf{36\% above} plain decode (31.3) on the same prompts, with the same output ids. vLLM's native MTP $k=4$ on the same prompts: 51.6, \textbf{21\% faster}; acceptance within 0.02 at every draft position. The $>43.0$ target is vLLM's production recipe on the 4K workload of \Cref{tab:decode-eval}, where Sparkforge's MTP has not been timed; on the one workload both engines' MTP ran, Sparkforge is behind. Next: \texttt{SHA-1484} (drafts read \texttt{SHA-781}'s merged 4-bit head), \texttt{SHA-1432} (verify widths). \\
+DFlash2 Drafter (\texttt{SHA-884}) & In progress & Faster than MTP $k=4$ & PR~\#230 merged the drafter alone; \texttt{generate} does not use it yet. A draft pass takes \textbf{5.96--6.38~ms} for 1 to 7 drafts. Given vLLM's recorded candidates, 88 of 88 drafts equal vLLM's; with its own, 10 of 88 differ. In vLLM, 7 drafts decode the 8 A/B prompts at 60.6~tok/s against 51.6 with MTP (17\% faster: code and math gain, prose and chat lose 3--5\%). Next: wire it into the speculative round. \\
+32K / 128K BF12 Decode Sweep & Pending & Confirm flat scaling & 4K is 31.6~tok/s. Last measured before BF12: 28.65 at 32K (PR~\#82), 16.89 at 128K (\texttt{SHA-774}, before the QSA rewrite). The script is ready (\texttt{sparkforge-probes} \texttt{SHA-914-final-bench}); it also times MTP at 4K, 32K and 128K. \\
 BF12 \texttt{hc\_up} Packing (\texttt{SHA-1426}) & \textbf{Dropped} & $-0.5$~ms/step & Slower as a prototype on \texttt{spark-5} (2026-12-28): the $M=1$ mixer takes 50.7--51.5~$\mu$s with the better of two 12-bit forms, 46.2--48.1~$\mu$s with BF16; 0 of 45 paired rounds faster. HC up stays BF16; cause unknown. \\
-\bottomrule
-\end{tabularx}
-\end{table}
+\end{xltabular}
+}
 
 \subsection{Known Source Discrepancies and Hardware Anomalies}
 
