@@ -496,7 +496,7 @@
               <tr><td><b>Single Residual</b></td><td><b>4-Stream Hyper-Connections</b></td><td>Replaces 1 highway lane with 4 parallel lanes; mixers dynamically route &amp; blend what each layer reads/writes.</td><td><code>S = 4</code> (10,240 wide), <code>lowrank = 320</code>, 97 mixers</td></tr>
               <tr><td><b>Dense GELU MLP</b></td><td><b>Ultra-Sparse SwiGLU MoE</b></td><td>512 specialist sub-networks; a softmax router wakes only 10 + 1 gated generalist per token.</td><td>512 routed (top-10, NVFP4) + 1 shared (MXFP8), <code>d_ff = 640</code></td></tr>
               <tr><td><b>Vocab Embed Only</b></td><td><b>Off-GPU N-Gram PLE (51.2B)</b></td><td>Hashes recent 2- &amp; 3-token phrases into a 28.8 GB NVFP4 table streamed from NVMe via <code>io_uring</code>.</td><td>16 heads × ~20M rows × 160d, injected at Layer 1</td></tr>
-              <tr><td><b>1 Token / Step</b></td><td><b>Multi-Token Prediction (MTP)</b></td><td>A lightweight 1-layer draft head proposes 4 future tokens so the main model verifies 5 at once.</td><td>1 QSA+MoE draft layer (~2.6B); vLLM 28.3 → 43.0 tok/s at 4K; Sparkforge k=4 (SHA-775): 42.7 tok/s on the 8 A/B prompts (31.3 without)</td></tr>
+              <tr><td><b>1 Token / Step</b></td><td><b>Multi-Token Prediction (MTP)</b></td><td>A lightweight 1-layer draft head proposes 4 future tokens so the main model verifies 5 at once.</td><td>1 QSA+MoE draft layer (~2.6B); vLLM 28.3 → 43.0 tok/s at 4K; Sparkforge (SHA-775, SHA-1484, SHA-1432): 53.3 tok/s with 3 drafts on the 8 A/B prompts (31.3 without)</td></tr>
             </tbody>
           </table>
         </div>
@@ -720,11 +720,11 @@
         <div class="card">
           <h3>Sparkforge vs. vLLM + b12x on GB10 (spark-5, 4K Context)</h3>
           <div id="bench-bars"></div>
-          <h3 style="margin-top:16px">MTP Speculative Decoding (SHA-775) on the Fleet's 8 A/B Prompts</h3>
-          <div style="font-size:12px;color:var(--muted);margin-bottom:6px">A different workload from the 4K chart above: SHA-884's 8 prompts (2 each of code, math, prose, chat), thinking off, greedy, 384 output tokens; mean tok/s of the 8. Sparkforge measured at <code>aa5fe9b</code> on spark-5 (all runs <code>gpu_shared: no</code>); vLLM measured 2026-12-18 (SHA-884 run 1).</div>
+          <h3 style="margin-top:16px">Speculative Decoding on the Fleet's 8 A/B Prompts</h3>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:6px">A different workload from the 4K chart above: SHA-884's 8 prompts (2 each of code, math, prose, chat), thinking off, greedy, 384 output tokens; mean tok/s of the 8. Sparkforge MTP measured at <code>f9eb3e1</code> and its no-speculation bar at <code>aa5fe9b</code>, on spark-5, prompt fed token by token (all runs <code>gpu_shared: no</code>); vLLM measured 2026-12-18 (SHA-884 runs 1 and 4).</div>
           <div id="mtp-bars"></div>
           <div class="callout green" style="margin-top:10px;font-size:12.5px">
-            <strong>MTP Status (merged, PRs #227–#229):</strong> 4 drafts from the checkpoint's MTP layer, checked in one 5-row verify pass. Fed token by token, Sparkforge decodes at <b>42.7 tok/s</b> (29.8–57.1 by prompt), <b>36% above</b> its plain decode on the same prompts (31.3), with the same output ids. vLLM's native MTP k=4 does <b>51.6</b>, <b>21% faster</b>. Acceptance by draft position is <b>0.761 / 0.562 / 0.409 / 0.281</b> vs. vLLM's 0.778 / 0.567 / 0.398 / 0.287, so the gap is the cost of a round: in a traced 73.3 ms round (planning only) the verify pass and accept take 63% and the drafts' <code>lm_head</code> reads 22%. Next: SHA-1484 (drafts read SHA-781's merged 4-bit head, 1.49 ms instead of 3.75–3.86 ms) and SHA-1432's one-launch recurrence, built but not yet used by <code>generate</code>. SHA-1432's faster verify kernels (PR #235, merged since) cut the traced round from 73.2 to 68.7 ms (planning only); the 42.7 tok/s predates them. A second drafter, DFlash2 (SHA-884, PR #230), is merged but not yet used by <code>generate</code>. With prompt chunks (the default): 42.5 tok/s.
+            <strong>MTP Status (merged, PRs #227–#229, #235 and #241):</strong> drafts from the checkpoint's MTP layer, scored with a 4-bit copy of the <code>lm_head</code> and checked in one verify pass. Sparkforge decodes at <b>53.3 tok/s</b> with 3 drafts a round (41.0–65.4 by prompt) and <b>52.6</b> with 4, <b>70%</b> and <b>68%</b> above its plain decode on the same prompts (31.3), with the same output ids. vLLM's production recipe, native MTP k=4, does <b>51.6</b> at best in three sessions, so Sparkforge is <b>3%</b> and <b>2%</b> faster. The lead is small, and vLLM's rate includes HTTP streaming while Sparkforge's does not. At 4 drafts a round takes 60.9 ms against vLLM's 62.0, with acceptance within 0.02 at every position. <b>vLLM with the DFlash2 drafter is still faster (60.6).</b> Sparkforge's DFlash2 drafter (SHA-884, PR #230) is merged but not yet used by <code>generate</code>. Next: SHA-1432's one-launch recurrence (SHA-1493, in progress). All of these feed the prompt token by token; with prompt chunks (the default), an earlier build did 48.5 against 49.5.
           </div>
           <div class="callout amber" style="margin-top:12px;font-size:12.5px">
             <strong>Prefill Status:</strong> A cold 16K prompt on the real checkpoint reaches its first token in <b>2.76 s</b> vs. vLLM's <b>4.70 s</b> (<b>1.70× faster</b>; SHA-1430, measured at <code>777fcc3</code>). At <code>86e892a</code> it took 2.90 s. At <code>f0842da</code> it took 3.03 s, and text that repeats less 3.21 s. The target is <b>&lt;1.5 s</b>. The GPU was never idle in a trace at <code>f0842da</code>, so that needs kernels about twice as fast: Hyper-Connections took 33%, routed experts 28%, GDN 18%, QSA 11%. Timed alone, Sparkforge's 16K routed NVFP4 MoE prefill runs in <b>833 ms</b> across 48 layers (16.81 ms/layer) vs. vLLM b12x's <b>1,766 ms</b> (<b>2.38× faster/token</b>), from 863 ms before its <code>down</code> kernel kept activations in shared memory (SHA-1455). The complete MoE layer takes <b>970 ms</b>; folding its shared expert's six kernels into three (SHA-1429) took that part from <b>155 to 84 ms</b>, with the same output bytes. Dense MXFP8 TMA GEMMs hit <b>163–179 TFLOPS</b>. GDN prefill (SHA-778) takes <b>126–129 ms</b> over 36 layers (vLLM's GDN core: <b>308 ms</b>) and QSA sparse prefill (SHA-757) <b>187 ms</b> over 12; both are one layer's time multiplied. The HyperConnection mixers now run in one pass by default (SHA-1430): <b>0.67–0.70 s</b> for all 96, from 0.80–0.85 s. Its rounding differs slightly from decode's, so it was tested on full answers: GSM8K <b>95.75%</b> vs. 96.06% with the exact kernels (1,319 questions), and <b>75.20%</b> vs. 73.20% on 500 long prompts. It takes 129–141 ms off the time to first token (three pairs; 2.89 s with the exact kernels). The 2.76 s does not include SHA-1455.
@@ -765,7 +765,7 @@
   </main>
 
   <footer>
-    Built from primary source measurements in <code>sparkforge</code> (HEAD <code>dc4f799</code>, spark-5 GB10), <code>configs/qwen3.8-flash-next-nvfp4.json</code>, and <code>sparkforge-probes/SHA-778-gdn-prefill/tf32_peak.out</code>.
+    Built from primary source measurements in <code>sparkforge</code> (HEAD <code>f9eb3e1</code>, spark-5 GB10), <code>configs/qwen3.8-flash-next-nvfp4.json</code>, and <code>sparkforge-probes/SHA-778-gdn-prefill/tf32_peak.out</code>.
     All five compute peaks—FP32 CUDA cores (28.0), TF32 (57.2), BF16 (124.5), MXFP8 (249), and NVFP4 (498 TFLOPS)—and streaming bandwidth (262.6 GB/s) are directly measured on GB10.
   </footer>
 </div>
@@ -869,7 +869,7 @@ blocks.push(
    shapes:'[248320, 2560] BF12 (955.5 MB) → argmax/Gumbel-max', prec:'BF12'},
   {id:'MTP', label:'MTP', sub:'Draft', cls:'special', title:'Multi-Token Prediction (MTP) Draft Layer (~2.61B)',
    desc:'1 standalone QSA + 512-expert MoE draft layer (W4A16_NVFP4 experts, BF16 QSA/HC) reusing the main embed_tokens and lm_head. Predicts k=4 lookahead tokens so the main model verifies 5 tokens in one memory sweep!',
-   gpt2:'GPT-2 has no speculation—1 full weight sweep produces strictly 1 token. On the 4K workload MTP lifts vLLM on GB10 from 28.3 → 43.0 tok/s. Sparkforge\'s own MTP k=4 (SHA-775, merged) decodes the fleet\'s 8 A/B prompts at 42.7 tok/s vs 31.3 without speculation (+36%); vLLM\'s MTP k=4 does 51.6 on the same prompts (21% faster).',
+   gpt2:'GPT-2 has no speculation—1 full weight sweep produces strictly 1 token. On the 4K workload MTP lifts vLLM on GB10 from 28.3 → 43.0 tok/s. Sparkforge\'s own MTP decodes the fleet\'s 8 A/B prompts at 53.3 tok/s with 3 drafts vs 31.3 without speculation (+70%); vLLM\'s MTP k=4 does 51.6 on the same prompts, and vLLM with DFlash2 60.6.',
    shapes:'1 QSA+MoE layer (~2.61B params) · Verifies M=5 tokens at ~1× M=1 cost', prec:'W4A16_NVFP4 + BF16'}
 );
 
@@ -1298,14 +1298,16 @@ const BENCHES = [
 ];
 const MTP_BENCHES = [
   ['sparkforge, no speculation', 31.3, '#94a3b8'],
-  ['sparkforge MTP k=4, prompt in chunks', 42.5, 'var(--cyan)'],
-  ['sparkforge MTP k=4, token by token', 42.7, 'var(--green)'],
-  ['vLLM + b12x, native MTP k=4', 51.6, 'var(--amber)']
+  ['sparkforge MTP, 2 drafts', 51.6, 'var(--cyan)'],
+  ['sparkforge MTP, 3 drafts', 53.3, 'var(--green)'],
+  ['sparkforge MTP, 4 drafts', 52.6, 'var(--green)'],
+  ['vLLM + b12x, native MTP, 4 drafts', 51.6, 'var(--amber)'],
+  ['vLLM + b12x, DFlash2, 7 drafts', 60.6, 'var(--amber)']
 ];
 document.getElementById('mtp-bars').innerHTML = MTP_BENCHES.map(([lbl, tps, col]) => `
   <div class="barrow">
     <span>${lbl}</span>
-    <div class="track"><div class="fill" style="width:${(tps/55)*100}%;background:${col}"></div></div>
+    <div class="track"><div class="fill" style="width:${(tps/65)*100}%;background:${col}"></div></div>
     <span><b style="color:${col}">${tps.toFixed(1)} tok/s</b></span>
   </div>
 `).join('');
