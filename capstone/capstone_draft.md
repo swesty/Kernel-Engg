@@ -2,11 +2,11 @@
 
 **Architecture Deep Dive from a GPT-2 Baseline, Multi-Precision Roofline Analysis, and Sparkforge Kernel Engineering (Draft Capstone Report)**
 
-*Last updated: December 29, 2026 (`sparkforge` HEAD `777fcc3`) · Companion LaTeX source: [`main.tex`](main.tex) ([`main.pdf`](main.pdf)) · Interactive Visualizer: [`web/qwen3.8-flash-next.html`](web/qwen3.8-flash-next.html) · Live: [https://pages.swesty.net/kernels/qwen3.8-flash-next/](https://pages.swesty.net/kernels/qwen3.8-flash-next/)*
+*Last updated: December 29, 2026 (`sparkforge` HEAD `80c7819`) · Companion LaTeX source: [`main.tex`](main.tex) ([`main.pdf`](main.pdf)) · Interactive Visualizer: [`web/qwen3.8-flash-next.html`](web/qwen3.8-flash-next.html) · Live: [https://pages.swesty.net/kernels/qwen3.8-flash-next/](https://pages.swesty.net/kernels/qwen3.8-flash-next/)*
 
 ---
 
-> **Top-line summary:** **Qwen3.8-Flash-Next** (`qwen4_exp`) replaces GPT-2's uniform attention-and-MLP stack with a 48-layer **3:1 Gated DeltaNet + Qwen Sparse Attention** backbone, **4-stream Hyper-Connections**, **512-expert ultra-sparse MoE** (~6.67B active of ~126.3B main parameters), and a **51.2B off-accelerator N-gram embedding table** streamed from disk via Linux `io_uring`. Because NVIDIA's **GB10 (`sm_121a`)** pairs massive warp-level Blackwell Tensor Cores (up to **498 TFLOPS NVFP4**) with narrow **262.6 GB/s** measured unified LPDDR5X bandwidth—creating an unprecedented **1,896 FLOPs/Byte NVFP4 ridge point**—**Sparkforge** pushes batch-1 decode to **31.5–31.8 tok/s** (**+11.7%** ahead of vLLM+b12x without speculation) via compile-time NVRTC specialization, lossless **BF12** weight packing, fused F9 MoE kernels, and Programmatic Dependent Launch (PDL), while every 16K prefill stage now has a verified chunk kernel on `main` (including **2.39× faster/token** routed NVFP4 MoE, **3.51 ms/layer** TF32 GDN chunked prefill, and **15.60 ms/layer** QSA sparse prefill).
+> **Top-line summary:** **Qwen3.8-Flash-Next** (`qwen4_exp`) replaces GPT-2's uniform attention-and-MLP stack with a 48-layer **3:1 Gated DeltaNet + Qwen Sparse Attention** backbone, **4-stream Hyper-Connections**, **512-expert ultra-sparse MoE** (~6.67B active of ~126.3B main parameters), and a **51.2B off-accelerator N-gram embedding table** streamed from disk via Linux `io_uring`. Because NVIDIA's **GB10 (`sm_121a`)** pairs massive warp-level Blackwell Tensor Cores (up to **498 TFLOPS NVFP4**) with narrow **262.6 GB/s** measured unified LPDDR5X bandwidth—creating an unprecedented **1,896 FLOPs/Byte NVFP4 ridge point**—**Sparkforge** pushes batch-1 decode to **31.5–31.8 tok/s** (**+11.7%** ahead of vLLM+b12x without speculation) via compile-time NVRTC specialization, lossless **BF12** weight packing, fused F9 MoE kernels, and Programmatic Dependent Launch (PDL), while every 16K prefill stage now has a verified chunk kernel on `main` (including **2.39× faster/token** routed NVFP4 MoE, **3.51 ms/layer** TF32 GDN chunked prefill, and **15.60 ms/layer** QSA sparse prefill). With speculative decoding from the checkpoint's MTP layer (`k=4`, `SHA-775`), Sparkforge decodes the fleet's 8 A/B prompts at **42.7 tok/s**, 36% above its own plain decode on the same prompts; vLLM's native MTP `k=4` is 21% faster on them (51.6 tok/s) at matching acceptance.
 
 ---
 
@@ -221,7 +221,30 @@ All five ceilings below are directly measured on `spark-5` (including FP32 `28.0
 | sparkforge + BF12 `lm_head` | 31.20 | — | 32.1 ms | −1.43 ms mean (p=1/64, 6/6 pairs) |
 | **sparkforge BF12 `auto` (`HEAD`)** | **31.5–31.8** | — | **31.4–31.8 ms** | **+11.7% vs. vLLM MTP-off** (−1.86 ms vs. BF16) |
 | *Streaming Floor (6.86 GB @ 262.6)* | *38.27* | — | *26.1 ms* | *5.5 ms remaining gap (wave tails, latency)* |
-| **vLLM + b12x (MTP k=4, prod)** | **43.00** | **42.90** | *23.3 ms eff.* | Next decode target (`SHA-775`) |
+| **vLLM + b12x (MTP k=4, prod)** | **43.00** | **42.90** | *23.3 ms eff.* | Production recipe on this table's workload; Sparkforge's own MTP is compared on a different workload in §5.1 below |
+
+All rows of this table share one workload: 4K (or 32K) context, one repeated 74-word passage as the prompt, and 256 output tokens.
+
+### 5.1 Speculative Decoding with the Checkpoint's MTP Layer (`SHA-775`)
+
+Sparkforge now decodes speculatively (`SHA-775`, PRs #227, #228 and #229, merged; `main` at `80c7819`). Each round, the checkpoint's MTP layer drafts 4 tokens and the main model checks them in one 5-row verify pass. **It was timed on a different workload from the table above:** the fleet's 8 A/B prompts (`SHA-884`'s `bench.py`, two each of code, math, prose and chat; thinking off; temperature 0; 384 output tokens), with vLLM's native MTP `k=4` on the same prompts. The 42.7 below is therefore not comparable with the 43.0 above.
+
+![MTP Speculative Decoding on the 8 A/B Prompts](figures/mtp_ab_prompts.svg)
+
+Sparkforge measured at `aa5fe9b` on `spark-5` (GB10, driver 580.178.04, CUDA 13.0.88), `sparkforge-probes` `runs/2026-12-29-SHA-775-fixed-*`; vLLM measured 2026-12-18, `SHA-884-dflash2-acceptance` run 1 (`mtp4-live`).
+
+| Engine / mode | tok/s (mean of 8) | Acceptance by draft position 1 / 2 / 3 / 4 |
+|---|---:|---|
+| vLLM + b12x, native MTP `k=4` | **51.60** | 0.778 / 0.567 / 0.398 / 0.287 |
+| sparkforge `--mtp 4`, prompt token by token | **42.68** (29.8–57.1 by prompt) | 0.761 / 0.562 / 0.409 / 0.281 |
+| sparkforge `--mtp 4`, prompt in chunks (the default) | 42.46 | 0.787 / 0.572 / 0.411 / 0.281 |
+| sparkforge, no speculation, token by token | 31.32 | — |
+
+- **Measured:** with the prompt fed token by token, `generate --mtp 4` decodes at **42.7 tok/s**, **36% above** plain decode on the same prompts in the same session (31.3), and its output ids equal plain decode's on all 8 prompts. vLLM's 51.6 is **21% faster** (Sparkforge reaches 83% of it). With prompt chunks it reaches 42.5 tok/s; chunked output can differ from plain decode's at near ties, because the MoE down adds rows with atomics.
+- **Measured:** acceptance is within 0.02 of vLLM's at every draft position, so the gap is the cost of a round, not the quality of the drafts. On the two prose prompts (about 2.2 tokens a round) `--mtp 4` is 4–5% slower than plain decode (29.8 and 30.2 against 31.3).
+- **Measured, for planning only:** an nsys trace of 16 rounds (`cpu_shared: yes` from nsys itself) splits a 73.3 ms round as: the 5-row verify pass and accept 62.7%, the four drafts' reads of the full `lm_head` 22.2%, per-row verify kernels 8.1%, `state_select` 1.4%.
+- **Open (follow-ups):** `SHA-781`'s 4-bit draft head reads the `lm_head` in 1.49 ms instead of 3.75–3.86 ms, but is not yet wired into the engine; `SHA-1432` targets faster verify widths.
+- **Caveat on the runs:** all 24 timed runs report `gpu_shared: no`. `cpu_shared` is `yes` in 5 of 8 token-by-token MTP runs, 3 of 8 chunked MTP runs and 6 of 8 plain runs (other processes used 1.0–1.8 cores in 1 or 2 of 15–28 readings). The vLLM side is one run (8 prompts × 2 reps) on the live lane, from another session.
 
 ![Decode Byte Budget: BF16 vs Lossless BF12](figures/decode_byte_budget.svg)
 
@@ -247,7 +270,7 @@ This excludes a loss as large as the limits, not every loss.
 | GDN Chunked Prefill (`SHA-778`) | **Merged** | Near DRAM floor @ 16K | PR #204: **3.49–3.58 ms/layer** (126–129 ms / 36L, 80–82% of floor). Extreme-input limits: `SHA-1408`. |
 | E2E 16K Prefill (`SHA-1361`) | In progress | **<1.5 s** cold TTFT | **2.76 s** on the checkpoint at `777fcc3` vs. vLLM 4.70 s. Every GDN, QSA and MoE layer matches decode's kernels with the same rounding on the same rows, for prompts of 1 to 16,384 tokens (four lengths) and for the token after a full 16,384-token chunk (PR #224); whole-prompt logits cannot tell W4A4 from W4A16. Open: kernels about 2× faster. |
 | One-Pass HC Mixer (`SHA-1430`) | **Passed** | Accuracy loss below 1.5 / 3.0 points | PR #231, default since. 95% upper bound on the loss: 0.94 points on GSM8K, 1.06 on 500 long prompts. 7.0–7.3 ms a mixer vs. 8.4–8.9 with the exact kernels. Open: time the 16K prompt with it. |
-| E2E MTP `k=4` (`SHA-775`) | In progress | **>43.0 tok/s** decode | Width-`M=5` GEMVs verified; active branch running lane batch on `spark-5`. |
+| E2E MTP `k=4` (`SHA-775`) | **Merged** | **>43.0 tok/s** decode | PRs #227–#229. **42.7 tok/s** on the fleet's 8 A/B prompts (384 tokens) at `aa5fe9b`, **36% above** plain decode (31.3) on the same prompts, with the same output ids. vLLM's native MTP `k=4` on the same prompts: 51.6, **21% faster**; acceptance within 0.02 at every draft position. The >43.0 target is vLLM's production recipe on the 4K workload of §5, where Sparkforge's MTP has not been timed; on the one workload both engines' MTP ran, Sparkforge is behind. Next: `SHA-781` (4-bit draft head), `SHA-1432` (verify widths). |
 | 32K / 128K BF12 Decode Sweep | Pending | Confirm flat scaling | Re-run context sweep on `HEAD` BF12 `auto` (4K is 31.6 tok/s). |
 | BF12 `hc_up` Packing (`SHA-1426`) | **Dropped** | −0.5 ms/step | Slower as a prototype on `spark-5` (2026-12-28): the `M=1` mixer takes 50.7–51.5 µs with the better of two 12-bit forms, 46.2–48.1 µs with BF16; 0 of 45 paired rounds faster. HC up stays BF16; cause unknown. |
 

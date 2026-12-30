@@ -386,7 +386,7 @@ notes = [
     "32.1 ms (-316 MB)",
     "31.6 ms (+11.7% vs vLLM)",
     "26.1 ms (6.86 GB ceiling)",
-    "Speculative target (SHA-775)",
+    "23.3 ms eff.",
 ]
 y_pos = np.arange(len(labels))
 bars = ax.barh(y_pos, vals, color=cols, height=0.64, edgecolor="none")
@@ -441,5 +441,63 @@ fig.savefig(FIG_DIR / "decode_byte_budget.pdf")
 fig.savefig(FIG_DIR / "decode_byte_budget.svg")
 plt.close(fig)
 
+# --- Figure 4: MTP Speculative Decoding on the 8 Fleet A/B Prompts (SHA-775) ---
+# A DIFFERENT workload from Figure 2 (4K context, one repeated passage, 256 tokens): the fleet's 8 A/B prompts
+# (SHA-884 bench.py: 2 each of code, math, prose, chat; thinking off; greedy; 384 output tokens), short context.
+# Sources: sparkforge main 80c7819 docs/performance.md section 1 ("Speculative decoding on the 8 fleet A/B prompts")
+# and README.md "Where it stands". sparkforge timed at aa5fe9b on spark-5 (driver 580.178.04, CUDA 13.0.88),
+# sparkforge-probes runs/2026-12-29-SHA-775-fixed-{tbt-mtp4,mtp4,tbt-plain}-p0..p7 (all gpu_shared: no).
+# vLLM: sparkforge-probes SHA-884-dflash2-acceptance run 1 (mtp4-live), 2026-12-18.
+fig, (ax, ax2) = plt.subplots(1, 2, figsize=(10.4, 3.7), gridspec_kw={"width_ratios": [1.45, 1.0]})
+mtp_labels = [
+    "sparkforge, no speculation",
+    "sparkforge MTP k=4, prompt in chunks",
+    "sparkforge MTP k=4, token by token",
+    "vLLM + b12x, native MTP k=4",
+]
+mtp_vals = [31.32, 42.46, 42.68, 51.60]
+mtp_cols = ["#94a3b8", "#0891b2", "#15803d", "#d97706"]
+mtp_notes = [
+    "baseline",
+    "+36% vs no spec.",
+    "+36%; 29.8-57.1 by prompt",
+    "vLLM 21% faster",
+]
+y_pos = np.arange(len(mtp_labels))
+bars = ax.barh(y_pos, mtp_vals, color=mtp_cols, height=0.62, edgecolor="none")
+ax.set_yticks(y_pos)
+ax.set_yticklabels(mtp_labels, fontsize=8.4)
+ax.invert_yaxis()
+ax.set_xlim(0, 92)
+ax.set_xlabel("Decode tok/s, mean of 8 A/B prompts (384 tokens, greedy)")
+ax.set_title("(a) Throughput, same 8 prompts", fontsize=10)
+ax.grid(True, axis="x", alpha=0.7)
+ax.set_axisbelow(True)
+for bar, v, note in zip(bars, mtp_vals, mtp_notes):
+    ax.text(v + 0.8, bar.get_y() + bar.get_height() / 2, f"{v:.1f}  ({note})",
+            va="center", ha="left", fontsize=7.6, color="#1e293b", fontweight="bold")
+
+pos = np.arange(1, 5)
+acc_sf_tbt = [0.761, 0.562, 0.409, 0.281]
+acc_sf_chunk = [0.787, 0.572, 0.411, 0.281]
+acc_vllm = [0.778, 0.567, 0.398, 0.287]
+w = 0.26
+ax2.bar(pos - w, acc_sf_tbt, width=w, color="#15803d", label="sparkforge, token by token")
+ax2.bar(pos, acc_sf_chunk, width=w, color="#0891b2", label="sparkforge, chunks")
+ax2.bar(pos + w, acc_vllm, width=w, color="#d97706", label="vLLM + b12x")
+ax2.set_xticks(pos)
+ax2.set_xticklabels([f"draft {i}" for i in pos], fontsize=8.4)
+ax2.set_ylim(0, 1.0)
+ax2.set_ylabel("Acceptance rate")
+ax2.set_title("(b) Acceptance by draft position", fontsize=10)
+ax2.grid(True, axis="y", alpha=0.7)
+ax2.set_axisbelow(True)
+ax2.legend(loc="upper right", fontsize=7.8)
+fig.suptitle("MTP Speculative Decoding (SHA-775) on the Fleet's 8 A/B Prompts, GB10 (spark-5) (not the 4K progression workload)",
+             fontsize=10.5, fontweight="bold", y=1.05)
+fig.savefig(FIG_DIR / "mtp_ab_prompts.pdf")
+fig.savefig(FIG_DIR / "mtp_ab_prompts.svg")
+plt.close(fig)
+
 print(f"Wrote {len(kernels)} kernels to {DATA_DIR / 'roofline_data.json'}")
-print(f"Generated 3 publication figures (PDF + SVG) in {FIG_DIR}")
+print(f"Generated 4 publication figures (PDF + SVG) in {FIG_DIR}")

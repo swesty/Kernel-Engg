@@ -8,7 +8,7 @@ To maintain scientific rigor as Sparkforge evolves toward the final capstone sub
 \caption{Capstone empirical evaluation tracker (synchronized with \texttt{sparkforge} and \texttt{sparkforge-probes}).}
 \label{tab:tracker}
 \small
-\begin{tabularx}{\textwidth}{l l l X}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.0cm} l >{\raggedright\arraybackslash}p{2.5cm} X}
 \toprule
 \textbf{Item / Ticket} & \textbf{Status} & \textbf{Target Metric} & \textbf{Current Evidence / Next Action} \\
 \midrule
@@ -17,7 +17,7 @@ QSA Sparse Prefill (\texttt{SHA-757}) & \textbf{Merged} & $< 0.2$~s / 12L @ 16K 
 GDN Chunked Prefill (\texttt{SHA-778}) & \textbf{Merged} & Near DRAM floor @ 16K & PR~\#204: \textbf{3.49--3.58~ms} a layer, 126--129~ms over 36 (one layer times 36), 80--82\% of the floor. Limits on extreme inputs: \texttt{SHA-1408}. \\
 E2E 16K Prefill (\texttt{SHA-1361}) & In progress & \textbf{$< 1.5$~s} cold TTFT & \textbf{2.76~s} on the checkpoint at \texttt{777fcc3} vs.\ vLLM 4.70~s. Every GDN, QSA and MoE layer matches decode's kernels with the same rounding on the same rows, for prompts of 1 to 16,384 tokens (four lengths) and for the token after a full 16,384-token chunk (PR~\#224); whole-prompt logits cannot tell W4A4 from W4A16. Open: kernels about 2$\times$ faster. \\
 One-Pass HC Mixer (\texttt{SHA-1430}) & \textbf{Passed} & Accuracy loss below 1.5 / 3.0~points & PR~\#231, default since. 95\% upper bound on the loss: 0.94~points on GSM8K (1,319 questions), 1.06 on 500 long prompts. 7.0--7.3~ms a mixer vs.\ 8.4--8.9 with the exact kernels. Open: time the 16K prompt with it. \\
-E2E MTP $k=4$ (\texttt{SHA-775}) & In progress & \textbf{$> 43.0$~tok/s} decode & Width-$M=5$ GEMVs verified; active branch running lane batch on \texttt{spark-5}. \\
+E2E MTP $k=4$ (\texttt{SHA-775}) & \textbf{Merged} & \textbf{$> 43.0$~tok/s} decode & PRs~\#227--\#229. \textbf{42.7~tok/s} on the fleet's 8 A/B prompts (384 tokens) at \texttt{aa5fe9b}, \textbf{36\% above} plain decode (31.3) on the same prompts, with the same output ids. vLLM's native MTP $k=4$ on the same prompts: 51.6, \textbf{21\% faster}; acceptance within 0.02 at every draft position. The $>43.0$ target is vLLM's production recipe on the 4K workload of \Cref{tab:decode-eval}, where Sparkforge's MTP has not been timed; on the one workload both engines' MTP ran, Sparkforge is behind. Next: \texttt{SHA-781} (4-bit draft head), \texttt{SHA-1432} (verify widths). \\
 32K / 128K BF12 Decode Sweep & Pending & Confirm flat scaling & Re-run full context sweep on \texttt{HEAD} BF12 \texttt{auto} (4K is 31.6~tok/s; 32K/128K last measured at PR~\#82). \\
 BF12 \texttt{hc\_up} Packing (\texttt{SHA-1426}) & \textbf{Dropped} & $-0.5$~ms/step & Slower as a prototype on \texttt{spark-5} (2026-12-28): the $M=1$ mixer takes 50.7--51.5~$\mu$s with the better of two 12-bit forms, 46.2--48.1~$\mu$s with BF16; 0 of 45 paired rounds faster. HC up stays BF16; cause unknown. \\
 \bottomrule
