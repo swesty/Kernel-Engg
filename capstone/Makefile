@@ -1,5 +1,6 @@
 PYTHON ?= ../.venv/bin/python
-TEX    ?= main.tex
+# "=" not "?=": make predefines TEX as "tex", so "?=" would never take effect.
+TEX     = main.tex
 PDF    ?= main.pdf
 
 .PHONY: all figures pdf clean sync-web check
