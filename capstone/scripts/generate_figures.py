@@ -441,39 +441,42 @@ fig.savefig(FIG_DIR / "decode_byte_budget.pdf")
 fig.savefig(FIG_DIR / "decode_byte_budget.svg")
 plt.close(fig)
 
-# --- Figure 4: MTP Speculative Decoding on the 8 Fleet A/B Prompts (SHA-775, SHA-1484) ---
+# --- Figure 4: Speculative Decoding on the 8 Fleet A/B Prompts (SHA-775, SHA-1484, SHA-884) ---
 # A DIFFERENT workload from Figure 2 (4K context, one repeated passage, 256 tokens): the fleet's 8 A/B prompts
 # (SHA-884 bench.py: 2 each of code, math, prose, chat; thinking off; greedy; 384 output tokens), short context.
 # Sources: sparkforge MTP with 3 and 4 drafts at e8149f9 (PR #250), sparkforge-probes SHA-1493-mtp-recurrence-once/README.md, the newest
 # run of each SHA-1493-tbt3-after-p* and SHA-1493-tbt-after-p*; 2 drafts at the older f9eb3e1, runs/2026-12-30-SHA-884-count-k2-p0..p7.
 # All on spark-5 (driver 580.178.04, CUDA 13.0.88), prompt fed token by token; no speculation at aa5fe9b,
 # runs/2026-12-29-SHA-775-fixed-tbt-plain-p0..p7 (all gpu_shared: no).
-# vLLM: sparkforge-probes SHA-884-dflash2-acceptance run 1 (mtp4-live), 2026-12-18.
+# DFlash2: 5 drafts from 8 block rows at ba47f7f (PR #258), sparkforge-probes SHA-884-generate/logs/summary.txt, compare-k5-b8, prompt in chunks.
+# vLLM: sparkforge-probes SHA-884-dflash2-acceptance runs 1 (mtp4-live) and 4 (dflash7), 2026-12-18.
 fig, (ax, ax2) = plt.subplots(1, 2, figsize=(10.4, 3.7), gridspec_kw={"width_ratios": [1.45, 1.0]})
 mtp_labels = [
     "sparkforge, no speculation",
     "sparkforge MTP, 2 drafts (older build)",
     "sparkforge MTP, 3 drafts",
     "sparkforge MTP, 4 drafts",
+    "sparkforge DFlash2, 5 drafts",
     "vLLM + b12x, native MTP, 4 drafts",
     "vLLM + b12x, DFlash2, 7 drafts",
 ]
-mtp_vals = [31.32, 51.58, 55.84, 55.26, 51.60, 60.55]
-mtp_cols = ["#94a3b8", "#0891b2", "#15803d", "#15803d", "#d97706", "#fbbf24"]
+mtp_vals = [31.32, 51.58, 55.84, 55.26, 63.78, 51.60, 60.55]
+mtp_cols = ["#94a3b8", "#0891b2", "#15803d", "#15803d", "#166534", "#d97706", "#fbbf24"]
 mtp_notes = [
     "baseline",
     "+65%",
     "+78%; 43.0-68.4 by prompt",
     "+76%; 39.6-73.8 by prompt",
+    "2.1x; 40.7-87.9 by prompt",
     "production; best of 3 sessions",
-    "vLLM's other drafter",
+    "60.91 in a second session",
 ]
 y_pos = np.arange(len(mtp_labels))
 bars = ax.barh(y_pos, mtp_vals, color=mtp_cols, height=0.62, edgecolor="none")
 ax.set_yticks(y_pos)
 ax.set_yticklabels(mtp_labels, fontsize=8.4)
 ax.invert_yaxis()
-ax.set_xlim(0, 118)
+ax.set_xlim(0, 126)
 ax.set_xlabel("Decode tok/s, mean of 8 A/B prompts (384 tokens, greedy)")
 ax.set_title("(a) Throughput, same 8 prompts", fontsize=10)
 ax.grid(True, axis="x", alpha=0.7)
@@ -496,7 +499,7 @@ ax2.set_title("(b) MTP acceptance by position, 4 drafts", fontsize=10)
 ax2.grid(True, axis="y", alpha=0.7)
 ax2.set_axisbelow(True)
 ax2.legend(loc="upper right", fontsize=7.8)
-fig.suptitle("MTP Speculative Decoding on the Fleet's 8 A/B Prompts, GB10 (spark-5) (not the 4K progression workload)",
+fig.suptitle("Speculative Decoding on the Fleet's 8 A/B Prompts, GB10 (spark-5) (not the 4K progression workload)",
              fontsize=10.5, fontweight="bold", y=1.05)
 fig.savefig(FIG_DIR / "mtp_ab_prompts.pdf")
 fig.savefig(FIG_DIR / "mtp_ab_prompts.svg")
