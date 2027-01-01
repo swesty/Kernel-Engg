@@ -240,11 +240,11 @@ add_kernel("pre_moe_router", "gemm_moe_router (BF16)", "Prefill (16K)", "MoE Pre
            "16,384 x 512 x 2,560", 48, gemm_bytes(M_PRE, 512, 2560, B_BF16, B_BF16, 4.0),
            2 * M_PRE * 512 * 2560, 865.0, "49.7 TFLOPS (AI=358 < 474 BF16 ridge)",
            GB10["peak_bf16_tflops"], "BF16 input -> FP32 logits for 512 experts across 16K tokens")
-# hc_prefill: the one-pass default (combine_down, up, unpack), middle of three undisturbed runs (6.97, 7.09, 7.07 ms),
-# sparkforge-probes runs/2026-12-28-SHA-1431-new-{1,2} and 2026-12-29-SHA-1431-new-3; floor from sparkforge docs/kernels.md.
+# hc_prefill: the one-pass default with the streams in tiles (combine_down, up, unpack), median of five undisturbed runs,
+# sparkforge-probes runs/2027-01-01-SHA-1597-pair{1..5}-auto-change; floor from sparkforge docs/kernels.md.
 add_kernel("pre_hc_mixer", "hc_prefill (one-pass down + up)", "Prefill (16K)", "Hyper-Connections", "BF16",
            "16,384 x (324+320)x10,240", 96, 4.52e-3 * 262.6e9, 2 * M_PRE * (324 + 320) * 10240,
-           7070.0, "7.0-7.3 ms/mixer (0.67-0.70 s for 96 mixers; mem floor 4.52 ms)",
+           6510.0, "6.5-6.7 ms/mixer (0.63-0.64 s for 96 mixers; mem floor 4.52 ms)",
            GB10["peak_bf16_tflops"], "One read of the 4 streams (exact kernels: 8.4-8.9 ms); accuracy checked on 1,819 questions (SHA-1430)")
 add_kernel("pre_fa2_ref", "attn_prefill (FA-2 8K ref)", "Prefill (16K)", "Attention Prefill", "BF16",
            "8,192 seq (Llama 8B ref)", 1, 8192 * (32 + 8 + 8 + 32) * 128 * 2, 2 * 32 * 8192 * 8192 * 128,
