@@ -222,11 +222,13 @@ add_kernel("pre_shared_down", "gemm_shared_down (MXFP8)", "Prefill (16K)", "MoE 
            "16,384 x 2,560 x 640", 48, gemm_bytes(M_PRE, 2560, 640, B_MXFP8, B_MXFP8, B_BF16),
            2 * M_PRE * 2560 * 640, 479.0, "112 TFLOPS (DRAM-capped by 83.9 MB BF16 output write)",
            GB10["peak_mxfp8_tflops"], "K=640 makes BF16 output write dominate traffic (AI=557 < 948); the MoE layer runs it folded, as gemm_shared_down_gated (SHA-1429)")
+# gemm_moe_gate_up_fp4: two gate/up pairs in one 512-thread block at BM 128 (SHA-1588), mean of the two lane-stopped runs
+# (7.86, 7.80 ms), sparkforge-probes runs/2027-01-01-SHA-1588-alone-change-{1,2}; main read 8.06 and 8.09 in the same stop.
 add_kernel("pre_moe_gu_fp4", "gemm_moe_gate_up_fp4 (W4A4)", "Prefill (16K)", "MoE Prefill", "NVFP4",
            "163,840 rows (436 exp) x 1280x2560", 48,
            436 * 1280 * 2560 * B_NVFP4 + 163840 * 2560 * B_NVFP4 + 163840 * 640 * B_NVFP4,
-           2 * 163840 * 1280 * 2560, 7983.0, "134.5 TFLOPS (AI=977 < 1,896 ridge -> memory-bound)",
-           GB10["peak_nvfp4_tflops"], "kind::mxf4nvf4 m16n8k64; reads decode weight layout directly; 2 CTAs/SM")
+           2 * 163840 * 1280 * 2560, 7830.0, "137.1 TFLOPS (AI=977 < 1,896 ridge -> memory-bound)",
+           GB10["peak_nvfp4_tflops"], "kind::mxf4nvf4 m16n8k64; reads decode weight layout directly; one 512-thread CTA/SM over two gate/up pairs (SHA-1588)")
 add_kernel("pre_moe_down_fp4", "gemm_moe_down_fp4 (W4A4)", "Prefill (16K)", "MoE Prefill", "NVFP4",
            "163,840 rows (436 exp) x 2560x640", 48,
            436 * 2560 * 640 * B_NVFP4 + 163840 * 640 * B_NVFP4 + 163840 * 2560 * B_BF16,

@@ -647,16 +647,16 @@
       "flops_call": 1073741824000,
       "gflops_call": 1073.7418,
       "ai": 977.42,
-      "us_call": 7983.0,
-      "achieved_tflops": 134.504,
-      "achieved_gbs": 137.6,
+      "us_call": 7830.0,
+      "achieved_tflops": 137.132,
+      "achieved_gbs": 140.3,
       "ceiling_tflops": 498.0,
       "roof_tflops": 256.67,
-      "pct_roof": 52.4,
+      "pct_roof": 53.4,
       "ridge": 1896.4,
       "bound": "Memory-bound",
-      "measured_note": "134.5 TFLOPS (AI=977 < 1,896 ridge -> memory-bound)",
-      "opt_summary": "kind::mxf4nvf4 m16n8k64; reads decode weight layout directly; 2 CTAs/SM"
+      "measured_note": "137.1 TFLOPS (AI=977 < 1,896 ridge -> memory-bound)",
+      "opt_summary": "kind::mxf4nvf4 m16n8k64; reads decode weight layout directly; one 512-thread CTA/SM over two gate/up pairs (SHA-1588)"
     },
     {
       "id": "pre_moe_down_fp4",

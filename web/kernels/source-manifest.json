@@ -5,7 +5,7 @@
   "visualizations/flash-attention/visualizer.html": "753b7976ed37573e65812f492f5f278408f56f2a86e7ef3b871f75ca113b8d33",
   "visualizations/flash-attention/fa1-vs-fa2.html": "060e46feb801ab941b5a587defe270f97e4bdeb910fc4a3e18a5336ce147acf6",
   "assignment2/champions_visualizer.html": "fbf7375952c024f1eca8ec7d5e23fe1010a2f0ca0ee502fa31e26ffae805d3da",
-  "capstone/web/qwen3.8-flash-next.html": "c4974a0dd8a1408afeae867a35797fac8301369d4a102aaa472d8e08bd312baf",
+  "capstone/web/qwen3.8-flash-next.html": "81a1ffeac5454487bc4bd6558d2e887c2527e734f2355af92e69ebf1136e35b0",
   "consumer-gpu-kernel-guide:guides/sm12x-attention/visualizer.html": "4276cd16463dc0e2714a659e8683e69b0ba90782e9c649f2863f9c1f35c9a29a",
   "consumer-gpu-kernel-guide:guides/tensorfold-vs-vllm/report.html": "95a63277f7db74cdc1b9f261d9510b7382e6e5ffb8e1054817e03fda436e686f",
   "consumer-gpu-kernel-guide:guides/sm12x-attention/REPORT.md": "aa07213d2a1d419d096d8a4811414fafd4ce2fb1eb9454aabf2ad57436ee1428",
