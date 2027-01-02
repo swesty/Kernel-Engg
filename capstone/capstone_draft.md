@@ -2,7 +2,7 @@
 
 **Architecture Deep Dive from a GPT-2 Baseline, Multi-Precision Roofline Analysis, and Sparkforge Kernel Engineering (Draft Capstone Report)**
 
-*Last updated: January 1, 2027 (`sparkforge` HEAD `2a15a36`) · Companion LaTeX source: [`main.tex`](main.tex) ([`main.pdf`](main.pdf)) · Interactive Visualizer: [`web/qwen3.8-flash-next.html`](web/qwen3.8-flash-next.html) · Live: [https://pages.swesty.net/kernels/qwen3.8-flash-next/](https://pages.swesty.net/kernels/qwen3.8-flash-next/)*
+*Last updated: January 1, 2027 (`sparkforge` HEAD `28d236a`) · Companion LaTeX source: [`main.tex`](main.tex) ([`main.pdf`](main.pdf)) · Interactive Visualizer: [`web/qwen3.8-flash-next.html`](web/qwen3.8-flash-next.html) · Live: [https://pages.swesty.net/kernels/qwen3.8-flash-next/](https://pages.swesty.net/kernels/qwen3.8-flash-next/)*
 
 ---
 
@@ -156,7 +156,7 @@ All five ceilings below are directly measured on `spark-5` (including FP32 `28.0
 
 1. **Decode (`M=1`) sits 50×–575× below the Tensor Core ridge (`0.88–23.7 FLOPs/B`).** CUDA cores beat Tensor Cores; performance is governed solely by minimizing weight bytes (NVFP4, MXFP8, lossless BF12) and saturating memory-level parallelism across all 48 SMs.
 2. **MTP Verify (`M=5`) multiplies AI by 5× (`4.9–9.7 FLOPs/B`) at almost identical latency.** `gemv_lm_head_m5` verifies 5 tokens in **3.70 ms** vs. **3.84 ms** for 1 token; `gemv_gdn_in_proj_m5` takes **174.7 µs** vs. **166.9 µs** (+4.7% for 5× the tokens).
-3. **At 16K Prefill, GB10's steep ridges bifurcate kernels:** Dense MXFP8 TMA GEMMs (`AI = 1,212–2,528 > 948`) run **compute-bound at 173–175 TFLOPS (69–70% of peak)**, whereas NVFP4 routed MoE (`AI = 413–977 < 1,896`), `shared_down` (`AI = 557`), 4-stream Hyper-Connections (`AI = 142`), and TF32 `gdn_prefill` (`AI = 110 < 218`) **remain memory-bound even at 16,384 tokens**.
+3. **At 16K Prefill, GB10's steep ridges bifurcate kernels:** Dense MXFP8 TMA GEMMs (`AI = 1,212–2,528 > 948`) run **compute-bound at 173–175 TFLOPS (69–70% of peak)**, whereas NVFP4 routed MoE (`AI = 413–977 < 1,896`), `shared_down` (`AI = 557`), 4-stream Hyper-Connections (`AI = 182`), and TF32 `gdn_prefill` (`AI = 110 < 218`) **remain memory-bound even at 16,384 tokens**.
 
 ### Verified 32-Kernel Catalog (`spark-5` GB10)
 
@@ -187,11 +187,11 @@ All five ceilings below are directly measured on `spark-5` (including FP32 `28.0
 | `gdn_prefill` (PR #204) | Prefill 16K | **TF32** | 747.6 | 109.9 | **3.51 ms** | 23.4 | **213.0** | **81.1%** | Memory |
 | `gemm_shared_gate_up` | Prefill 16K | MXFP8 | 88.6 | **1,212.2** | 0.61 ms | **174.9** | 144.3 | **70.2%** | **Compute** |
 | `gemm_shared_down` | Prefill 16K | MXFP8 | 96.4 | 557.0 | 0.48 ms | 112.1 | 201.2 | 76.6% | Memory |
-| `gemm_moe_gate_up_fp4` | Prefill 16K | NVFP4 | 1,098.6 | 977.4 | **7.98 ms** | **134.5** | 137.6 | 52.4% | Memory |
+| `gemm_moe_gate_up_fp4` | Prefill 16K | NVFP4 | 1,098.6 | 977.4 | **7.83 ms** | **137.1** | 140.3 | 53.4% | Memory |
 | `gemm_moe_down_fp4` | Prefill 16K | NVFP4 | 1,299.6 | 413.1 | **8.18 ms** | **65.7** | 158.9 | 60.5% | Memory |
 | `gemm_ple_key_proj` | Prefill 16K | BF16 | 471.9 | **1,820.4** | 11.49 ms | **74.8** | 41.1 | **60.0%** | **Compute** |
 | `gemm_moe_router` | Prefill 16K | BF16 | 120.1 | 357.7 | 0.87 ms | 49.7 | 138.8 | 52.9% | Memory |
-| `hc_prefill` (96 mixers) | Prefill 16K | BF16 | 1,187.0 | 182.1 | 7.07 ms | 30.6 | 167.9 | 63.9% | Memory |
+| `hc_prefill` (96 mixers) | Prefill 16K | BF16 | 1,187.0 | 182.1 | **6.51 ms** | 33.2 | 182.3 | 69.4% | Memory |
 | `attn_prefill` (FA-2 8K ref) | Prefill ref | BF16 | 167.8 | **3,276.8** | 6.87 ms | **80.0** | 24.4 | **64.3%** | **Compute** |
 
 *\*`gdn_recurrence` exceeds 262.6 GB/s in-graph because GB10's 24 MiB L2 absorbs its 3.15 MB state writes while subsequent GEMVs run.*

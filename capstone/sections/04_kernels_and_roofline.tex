@@ -16,7 +16,7 @@ Three fundamental roofline conclusions govern Sparkforge's kernel design:
 \begin{enumerate}
   \item \textbf{Decode ($M=1$) is 50$\times$--575$\times$ below the Tensor Core ridge ($0.88$--$23.7$~FLOPs/Byte).} Using Tensor Cores at $M=1$ adds overhead with zero bandwidth benefit. Every optimization must either \emph{reduce bytes moved} (NVFP4, MXFP8, lossless BF12) or \emph{increase memory-level parallelism} across all 48 SMs to hide LPDDR5X latency (\texttt{long\_scoreboard} stalls).
   \item \textbf{Speculative Verification ($M=5$) multiplies AI by 5$\times$ ($4.9$--$9.7$~FLOPs/Byte) at near-zero extra latency.} Because $M=5$ stays deeply memory-bound, verifying 5 tokens in \texttt{gemv\_lm\_head\_m5} takes \textbf{3.70~ms} vs.\ \textbf{3.84~ms} for 1 token, and \texttt{gemv\_gdn\_in\_proj\_m5} takes \textbf{174.7~$\mu$s} vs.\ \textbf{166.9~$\mu$s} (+4.7\% for 5$\times$ the tokens).
-  \item \textbf{At 16K Prefill, GB10's steep ridge bifurcates kernels.} Dense MXFP8 TMA GEMMs (\texttt{gdn\_in\_proj} $\mathrm{AI}=2{,}206$, \texttt{qsa\_in\_proj} $2{,}178$, \texttt{gdn\_out\_proj} $2{,}528$) cross the 948 MXFP8 ridge and run \textbf{compute-bound at 173--175~TFLOPS (69--70\% of peak)}. Conversely, NVFP4 routed MoE (\texttt{gate\_up} $\mathrm{AI}=977$, \texttt{down} $\mathrm{AI}=413 < 1{,}896$ ridge), \texttt{shared\_down} ($\mathrm{AI}=557$, dominated by its 83.9~MB BF16 output), 4-stream Hyper-Connections (\texttt{hc\_prefill} $\mathrm{AI}=142$), and the Gated DeltaNet recurrence (\texttt{gdn\_prefill} $\mathrm{AI}=110 < 218$ TF32 ridge) \textbf{remain memory-bound even at 16,384 tokens}.
+  \item \textbf{At 16K Prefill, GB10's steep ridge bifurcates kernels.} Dense MXFP8 TMA GEMMs (\texttt{gdn\_in\_proj} $\mathrm{AI}=2{,}206$, \texttt{qsa\_in\_proj} $2{,}178$, \texttt{gdn\_out\_proj} $2{,}528$) cross the 948 MXFP8 ridge and run \textbf{compute-bound at 173--175~TFLOPS (69--70\% of peak)}. Conversely, NVFP4 routed MoE (\texttt{gate\_up} $\mathrm{AI}=977$, \texttt{down} $\mathrm{AI}=413 < 1{,}896$ ridge), \texttt{shared\_down} ($\mathrm{AI}=557$, dominated by its 83.9~MB BF16 output), 4-stream Hyper-Connections (\texttt{hc\_prefill} $\mathrm{AI}=182$), and the Gated DeltaNet recurrence (\texttt{gdn\_prefill} $\mathrm{AI}=110 < 218$ TF32 ridge) \textbf{remain memory-bound even at 16,384 tokens}.
 \end{enumerate}
 
 \begin{table}[p]
@@ -57,11 +57,11 @@ Three fundamental roofline conclusions govern Sparkforge's kernel design:
 \texttt{gdn\_prefill} & Prefill 16K & TF32 & 747.6 & 109.9 & \textbf{3.51~ms} & 23.4 & \textbf{213.0} & \textbf{81.1\%} & Memory \\
 \texttt{gemm\_shared\_gate\_up} & Prefill 16K & MXFP8 & 88.6 & \textbf{1212.2} & 0.61~ms & \textbf{174.9} & 144.3 & \textbf{70.2\%} & \textbf{Compute} \\
 \texttt{gemm\_shared\_down} & Prefill 16K & MXFP8 & 96.4 & 557.0 & 0.48~ms & 112.1 & 201.2 & 76.6\% & Memory \\
-\texttt{gemm\_moe\_gate\_up\_fp4} & Prefill 16K & NVFP4 & 1098.6 & 977.4 & \textbf{7.98~ms} & \textbf{134.5} & 137.6 & 52.4\% & Memory \\
+\texttt{gemm\_moe\_gate\_up\_fp4} & Prefill 16K & NVFP4 & 1098.6 & 977.4 & \textbf{7.83~ms} & \textbf{137.1} & 140.3 & 53.4\% & Memory \\
 \texttt{gemm\_moe\_down\_fp4} & Prefill 16K & NVFP4 & 1299.6 & 413.1 & \textbf{8.18~ms} & \textbf{65.7} & 158.9 & 60.5\% & Memory \\
 \texttt{gemm\_ple\_key\_proj} & Prefill 16K & BF16 & 471.9 & \textbf{1820.4} & 11.49~ms & \textbf{74.8} & 41.1 & \textbf{60.0\%} & \textbf{Compute} \\
 \texttt{gemm\_moe\_router} & Prefill 16K & BF16 & 120.1 & 357.7 & 0.87~ms & 49.7 & 138.8 & 52.9\% & Memory \\
-\texttt{hc\_prefill} (96 mixers) & Prefill 16K & BF16 & 1187.0 & 182.1 & 7.07~ms & 30.6 & 167.9 & 63.9\% & Memory \\
+\texttt{hc\_prefill} (96 mixers) & Prefill 16K & BF16 & 1187.0 & 182.1 & \textbf{6.51~ms} & 33.2 & 182.3 & 69.4\% & Memory \\
 \texttt{attn\_prefill} (FA-2 8K ref) & Prefill ref & BF16 & 167.8 & \textbf{3276.8} & 6.87~ms & \textbf{80.0} & 24.4 & \textbf{64.3\%} & \textbf{Compute} \\
 \bottomrule
 \multicolumn{10}{l}{\scriptsize $^*$\texttt{gdn\_recurrence} exceeds 262.6~GB/s in-graph because GB10's 24~MiB L2 absorbs its 3.15~MB state writes while subsequent GEMVs run.}

@@ -698,7 +698,7 @@
         <strong>Three Key Roofline Insights for the Capstone Report:</strong>
         (1) Every <b>Decode M=1</b> kernel sits at <code>0.88–23.7 FLOPs/B</code>—up to <b>575× below</b> the NVFP4 ridge—so cutting weight bytes (BF12, NVFP4, MXFP8) and maximizing bytes-in-flight dominates, while CUDA cores beat Tensor Cores.
         (2) <b>MTP Verify (M=5)</b> multiplies AI by <b>5×</b> (<code>4.9–9.7 FLOPs/B</code>) while staying deeply memory-bound, so verifying 5 tokens costs nearly the same time as 1 token (<code>lm_head</code>: 3.70 ms vs 3.84 ms!).
-        (3) At <b>16K Prefill</b>, dense MXFP8 TMA GEMMs cross the 948 ridge and run compute-bound at <b>173–175 TFLOPS (70% of peak)</b>, whereas NVFP4 routed MoE (AI 413–977 &lt; 1,896 ridge), <code>shared_down</code> (AI 557), and 4-stream Hyper-Connections (AI 142) remain <b>memory-bound</b> on GB10!
+        (3) At <b>16K Prefill</b>, dense MXFP8 TMA GEMMs cross the 948 ridge and run compute-bound at <b>173–175 TFLOPS (70% of peak)</b>, whereas NVFP4 routed MoE (AI 413–977 &lt; 1,896 ridge), <code>shared_down</code> (AI 557), and 4-stream Hyper-Connections (AI 182) remain <b>memory-bound</b> on GB10!
       </div>
     </section>
 
